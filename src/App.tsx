@@ -2145,8 +2145,14 @@ try {
             # Pockame chvilu, aby sa subory urcite zapisali na disk
             Start-Sleep -Seconds 2
             
-            $toolSubPath = "${noobToolExecutable.replace(/'/g, "''").trim()}".Replace("/", "\").TrimStart("\")
+            $toolSubPath = "${noobToolExecutable.replace(/'/g, "''").trim()}".Replace("/", "\\").TrimStart("\\")
             $noobToolPath = Join-Path $targetInstallPath $toolSubPath
+            if (-not (Test-Path $noobToolPath)) {
+                $altToolPath = Join-Path $src $toolSubPath
+                if (Test-Path $altToolPath) {
+                    $noobToolPath = $altToolPath
+                }
+            }
             
             $StatusText.Text = "Spúšťam Text Tool..."
             try { [System.Windows.Forms.Application]::DoEvents() } catch { }
@@ -2154,14 +2160,68 @@ try {
             if (Test-Path $noobToolPath) {
                 "Spúšťam Text Tool: $noobToolPath" | Out-File -FilePath $logPath -Encoding UTF8 -Append
                 $noobToolDir = Split-Path $noobToolPath
-                $processOptions = @{
-                    FilePath = $noobToolPath
-                    WorkingDirectory = $noobToolDir
-                    Verb = "RunAs"
-                    Wait = $true
+                $ext = [System.IO.Path]::GetExtension($noobToolPath).ToLower()
+                
+                if ($ext -eq ".py") {
+                    # Find valid Python interpreter (avoid empty Windows Store alias)
+                    $pyCmd = $null
+                    foreach ($candidate in @("python", "py", "python3")) {
+                        try {
+                            $verCheck = & $candidate --version 2>&1
+                            if ($LASTEXITCODE -eq 0 -and $verCheck -match "Python") {
+                                $pyCmd = $candidate
+                                break
+                            }
+                        } catch { }
+                    }
+                    
+                    if ($null -eq $pyCmd) {
+                        # Fallback to local embedded python in tool/game dir if present
+                        foreach ($localPy in @(
+                            (Join-Path $noobToolDir "python\\python.exe"),
+                            (Join-Path $targetInstallPath "python\\python.exe"),
+                            (Join-Path $PSScriptRoot "python\\python.exe")
+                        )) {
+                            if (Test-Path $localPy) {
+                                $pyCmd = $localPy
+                                break
+                            }
+                        }
+                    }
+
+                    if ($null -ne $pyCmd) {
+                        "Spúšťam Python skript cez: $pyCmd '$noobToolPath'" | Out-File -FilePath $logPath -Encoding UTF8 -Append
+                        $processOptions = @{
+                            FilePath = $pyCmd
+                            ArgumentList = "\`"$noobToolPath\`""
+                            WorkingDirectory = $noobToolDir
+                            Wait = $true
+                        }
+                        Start-Process @processOptions
+                        "Python Text Tool dokončil prácu." | Out-File -FilePath $logPath -Encoding UTF8 -Append
+                    } else {
+                        "ERROR: Python nebol nájdený v systéme pre spustenie $noobToolPath" | Out-File -FilePath $logPath -Encoding UTF8 -Append
+                        [System.Windows.Forms.MessageBox]::Show("Pre spustenie skriptu $(Split-Path $noobToolPath -Leaf) je potrebný nainštalovaný Python, ktorý sa v systéme nenašiel.", "Chýba Python", 0, 16)
+                    }
+                } elseif ($ext -eq ".ps1") {
+                    $processOptions = @{
+                        FilePath = "powershell.exe"
+                        ArgumentList = "-NoProfile -ExecutionPolicy Bypass -File \`"$noobToolPath\`""
+                        WorkingDirectory = $noobToolDir
+                        Wait = $true
+                    }
+                    Start-Process @processOptions
+                    "PowerShell Text Tool dokončil prácu." | Out-File -FilePath $logPath -Encoding UTF8 -Append
+                } else {
+                    $processOptions = @{
+                        FilePath = $noobToolPath
+                        WorkingDirectory = $noobToolDir
+                        Verb = "RunAs"
+                        Wait = $true
+                    }
+                    Start-Process @processOptions
+                    "Text Tool dokončil prácu." | Out-File -FilePath $logPath -Encoding UTF8 -Append
                 }
-                Start-Process @processOptions
-                "Text Tool dokončil prácu." | Out-File -FilePath $logPath -Encoding UTF8 -Append
             } else {
                 "ERROR: Text Tool súbor sa nenašiel: $noobToolPath" | Out-File -FilePath $logPath -Encoding UTF8 -Append
                 [System.Windows.Forms.MessageBox]::Show("Nástroj ${noobToolExecutable} sa nenašiel v inštalačnej zložke. Preklad nemusí fungovať správne.", "Chyba Text Tool", 0, 16)
@@ -3184,77 +3244,78 @@ if %ERRORLEVEL% neq 0 (
                 </div>
               )}
 
-              {gamePlatform !== 'none' && (
-                <div className="mt-2 p-2 border border-[#3E4B37] rounded bg-[#1A2318]">
-                  <div className="flex items-center gap-2">
-                    <input 
-                      type="checkbox" 
-                      id="noobToolCheck"
-                      checked={useNoobTool} 
-                      onChange={(e) => setUseNoobTool(e.target.checked)} 
-                      className="accent-[#919B82] cursor-pointer"
-                    />
-                    <label htmlFor="noobToolCheck" className="text-[10px] uppercase text-[#919B82] font-semibold cursor-pointer">Text Tool (Spustiť skript po inštalácii)</label>
-                  </div>
-                  {useNoobTool && (
-                    <div className="mt-2 space-y-1">
-                      <label className="block text-[9px] uppercase text-[#919B82] ml-1">Spustiteľný súbor nástroja (aj s cestou)</label>
-                      <input 
-                        type="text" 
-                        value={noobToolExecutable}
-                        onChange={(e) => setNoobToolExecutable(e.target.value)}
-                        placeholder="napr. Slovak\Once_Human_Slovak.exe"
-                        className="w-full bg-[#131A11] border border-[#3E4B37] text-[#F5F7F2] rounded-[4px] px-2 py-1.5 text-xs focus:outline-none focus:border-[#919B82] transition-colors font-mono"
-                      />
-                      
-                      <div className="mt-4 pt-3 border-t border-[#3E4B37]/50 space-y-2">
-                        <div className="flex items-center gap-2">
-                          <input 
-                            type="checkbox" 
-                            id="postToolCheck"
-                            checked={usePostTool} 
-                            onChange={(e) => setUsePostTool(e.target.checked)} 
-                            className="accent-[#919B82] cursor-pointer"
-                          />
-                          <label htmlFor="postToolCheck" className="text-[10px] text-[#919B82] font-semibold cursor-pointer leading-tight">
-                            Po dokončení nástroja nakopírovať ďalšie súbory<br/>(napr. upravené fonty)
-                          </label>
-                        </div>
-                        
-                        {usePostTool && (
-                          <div className="pl-5 space-y-3 mt-2">
-                            <div className="space-y-1">
-                              <label className="block text-[9px] uppercase text-[#919B82]" title="Zložka alebo súbor v Assets, ktoré sa nakopírujú po Text Tool. Tieto súbory sa nenakopírujú na začiatku, ale až na konci.">
-                                Názov súboru alebo zložky v Assets
-                              </label>
-                              <input 
-                                type="text" 
-                                value={postToolFolder}
-                                onChange={(e) => setPostToolFolder(e.target.value)}
-                                placeholder="napr. PostToolFiles alebo Slovak\MyFont.ttf"
-                                className="w-full bg-[#131A11] border border-[#3E4B37] text-[#F5F7F2] rounded-[4px] px-2 py-1.5 text-xs focus:outline-none focus:border-[#919B82] transition-colors font-mono"
-                              />
-                              <p className="text-[9px] text-[#919B82] mt-1 leading-tight">Zadaný súbor alebo obsah zložky sa nakopíruje priamo do zložky s hrou.</p>
-                            </div>
-                            <div className="flex items-center gap-2 mt-2">
-                              <input 
-                                type="checkbox" 
-                                id="promptPostToolCheck"
-                                checked={promptPostTool} 
-                                onChange={(e) => setPromptPostTool(e.target.checked)} 
-                                className="accent-[#919B82] cursor-pointer"
-                              />
-                              <label htmlFor="promptPostToolCheck" className="text-[9px] text-[#919B82] cursor-pointer leading-tight">
-                                Zobraziť výzvu a čakať na potvrdenie od užívateľa pred kopírovaním
-                              </label>
-                            </div>
-                          </div>
-                        )}
-                      </div>
-                    </div>
-                  )}
+              <div className="mt-2 p-2 border border-[#3E4B37] rounded bg-[#1A2318]">
+                <div className="flex items-center gap-2">
+                  <input 
+                    type="checkbox" 
+                    id="noobToolCheck"
+                    checked={useNoobTool} 
+                    onChange={(e) => setUseNoobTool(e.target.checked)} 
+                    className="accent-[#919B82] cursor-pointer"
+                  />
+                  <label htmlFor="noobToolCheck" className="text-[10px] uppercase text-[#919B82] font-semibold cursor-pointer">Text Tool (Spustiť skript po inštalácii)</label>
                 </div>
-              )}
+                {useNoobTool && (
+                  <div className="mt-2 space-y-1">
+                    <label className="block text-[9px] uppercase text-[#919B82] ml-1">Spustiteľný súbor alebo Python skript (.exe / .py / .bat / .ps1)</label>
+                    <input 
+                      type="text" 
+                      value={noobToolExecutable}
+                      onChange={(e) => setNoobToolExecutable(e.target.value)}
+                      placeholder="napr. build_slovak_fonts.py alebo Slovak\Once_Human_Slovak.exe"
+                      className="w-full bg-[#131A11] border border-[#3E4B37] text-[#F5F7F2] rounded-[4px] px-2 py-1.5 text-xs focus:outline-none focus:border-[#919B82] transition-colors font-mono"
+                    />
+                    <p className="text-[9px] text-[#919B82] mt-1 leading-tight">
+                      Ak zadáte <span className="text-[#F5F7F2] font-mono">.py</span> skript (napr. <span className="text-[#F5F7F2] font-mono">build_slovak_fonts.py</span>), inštalátor automaticky vyhľadá Python a spustí skript v cieľovom priečinku.
+                    </p>
+                    
+                    <div className="mt-4 pt-3 border-t border-[#3E4B37]/50 space-y-2">
+                      <div className="flex items-center gap-2">
+                        <input 
+                          type="checkbox" 
+                          id="postToolCheck"
+                          checked={usePostTool} 
+                          onChange={(e) => setUsePostTool(e.target.checked)} 
+                          className="accent-[#919B82] cursor-pointer"
+                        />
+                        <label htmlFor="postToolCheck" className="text-[10px] text-[#919B82] font-semibold cursor-pointer leading-tight">
+                          Po dokončení nástroja nakopírovať ďalšie súbory<br/>(napr. upravené fonty)
+                        </label>
+                      </div>
+                      
+                      {usePostTool && (
+                        <div className="pl-5 space-y-3 mt-2">
+                          <div className="space-y-1">
+                            <label className="block text-[9px] uppercase text-[#919B82]" title="Zložka alebo súbor v Assets, ktoré sa nakopírujú po Text Tool. Tieto súbory sa nenakopírujú na začiatku, ale až na konci.">
+                              Názov súboru alebo zložky v Assets
+                            </label>
+                            <input 
+                              type="text" 
+                              value={postToolFolder}
+                              onChange={(e) => setPostToolFolder(e.target.value)}
+                              placeholder="napr. PostToolFiles alebo Slovak\MyFont.ttf"
+                              className="w-full bg-[#131A11] border border-[#3E4B37] text-[#F5F7F2] rounded-[4px] px-2 py-1.5 text-xs focus:outline-none focus:border-[#919B82] transition-colors font-mono"
+                            />
+                            <p className="text-[9px] text-[#919B82] mt-1 leading-tight">Zadaný súbor alebo obsah zložky sa nakopíruje priamo do zložky s hrou.</p>
+                          </div>
+                          <div className="flex items-center gap-2 mt-2">
+                            <input 
+                              type="checkbox" 
+                              id="promptPostToolCheck"
+                              checked={promptPostTool} 
+                              onChange={(e) => setPromptPostTool(e.target.checked)} 
+                              className="accent-[#919B82] cursor-pointer"
+                            />
+                            <label htmlFor="promptPostToolCheck" className="text-[9px] text-[#919B82] cursor-pointer leading-tight">
+                              Zobraziť výzvu a čakať na potvrdenie od užívateľa pred kopírovaním
+                            </label>
+                          </div>
+                        </div>
+                      )}
+                    </div>
+                  </div>
+                )}
+              </div>
 
               <div className="space-y-1">
                 <label className="block text-[9px] uppercase text-[#919B82] ml-1" title={t.installRelativePathTooltip}>{t.installRelativePathInput}</label>

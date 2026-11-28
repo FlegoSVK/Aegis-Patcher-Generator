@@ -1,6 +1,0 @@
-{
-  "summary":  "Hĺbková kontrola a plán obnovy 100 % spoľahlivosti exportovaných inštalátorov Aegis Patcher na všetkých Windows počítačoch. Rieši čisté spúšťanie cez overený PowerShell WPF engine a bezpečné zapracovanie natívnych efektov bez rizika zlyhania.",
-  "updatedAt":  "2026-11-11T08:39:21.723391089Z",
-  "requestFeedback":  true,
-  "userFacing":  true
-}
