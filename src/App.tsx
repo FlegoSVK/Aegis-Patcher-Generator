@@ -103,6 +103,9 @@ export interface ColorScheme {
   colorTextBadge: string;
 }
 
+export type PlatformType = 'steam' | 'xbox' | 'ubisoft' | 'epic' | 'gog' | 'ea';
+export type PlatformPaths = Partial<Record<PlatformType, string>>;
+
 export interface GameSettings {
   id: string;
   gameName: string;
@@ -116,6 +119,8 @@ export interface GameSettings {
   validationPath: string;
   steamAppId?: string;
   gamePlatform?: 'steam' | 'xbox' | 'epic' | 'gog' | 'ubisoft' | 'ea' | 'none';
+  selectedPlatforms?: PlatformType[];
+  platformPaths?: PlatformPaths;
   useNoobTool?: boolean;
   noobToolExecutable?: string;
   usePostTool?: boolean;
@@ -180,6 +185,24 @@ export default function App() {
   const [validationPath, setValidationPath] = useState(() => getAutosaveValue('validationPath', 'GameName'));
   const [steamAppId, setSteamAppId] = useState(() => getAutosaveValue('steamAppId', ''));
   const [gamePlatform, setGamePlatform] = useState<'steam' | 'xbox' | 'epic' | 'gog' | 'ubisoft' | 'ea' | 'none'>(() => getAutosaveValue('gamePlatform', 'none'));
+  const [selectedPlatforms, setSelectedPlatforms] = useState<PlatformType[]>(() => {
+    const savedArr = getAutosaveValue('selectedPlatforms', null);
+    if (Array.isArray(savedArr)) return savedArr;
+    const legacy = getAutosaveValue('gamePlatform', 'none');
+    return legacy && legacy !== 'none' ? [legacy as PlatformType] : [];
+  });
+  const [platformPaths, setPlatformPaths] = useState<PlatformPaths>(() => {
+    const savedPaths = getAutosaveValue('platformPaths', null);
+    if (savedPaths && typeof savedPaths === 'object') return savedPaths;
+    return {
+      steam: '',
+      xbox: '',
+      ubisoft: '',
+      epic: '',
+      gog: '',
+      ea: '',
+    };
+  });
   const [useNoobTool, setUseNoobTool] = useState<boolean>(() => getAutosaveValue('useNoobTool', false));
   const [noobToolExecutable, setNoobToolExecutable] = useState(() => getAutosaveValue('noobToolExecutable', ''));
   const [usePostTool, setUsePostTool] = useState<boolean>(() => getAutosaveValue('usePostTool', false));
@@ -434,6 +457,35 @@ export default function App() {
 
   const isDuplicateName = history.some(item => item.gameName.toLowerCase() === gameName.toLowerCase());
 
+  const togglePlatform = (p: PlatformType) => {
+    setSelectedPlatforms(prev => {
+      const next = prev.includes(p) ? prev.filter(item => item !== p) : [...prev, p];
+      setGamePlatform(next[0] || 'none');
+      return next;
+    });
+    if (showValidationErrors) setShowValidationErrors(false);
+  };
+
+  const clearAllPlatforms = () => {
+    setSelectedPlatforms([]);
+    setGamePlatform('none');
+  };
+
+  const selectAllPrimaryPlatforms = () => {
+    const primary: PlatformType[] = ['steam', 'xbox', 'ubisoft'];
+    setSelectedPlatforms(primary);
+    setGamePlatform('steam');
+    if (showValidationErrors) setShowValidationErrors(false);
+  };
+
+  const updatePlatformPath = (p: PlatformType, val: string) => {
+    setPlatformPaths(prev => ({
+      ...prev,
+      [p]: val,
+    }));
+    if (showValidationErrors) setShowValidationErrors(false);
+  };
+
   const resetToNewProject = () => {
     setGameName('Nová Hra');
     setAuthor('Flego');
@@ -441,6 +493,15 @@ export default function App() {
     setValidationPath('GameName');
     setSteamAppId('');
     setGamePlatform('none');
+    setSelectedPlatforms([]);
+    setPlatformPaths({
+      steam: '',
+      xbox: '',
+      ubisoft: '',
+      epic: '',
+      gog: '',
+      ea: '',
+    });
     setUseNoobTool(false);
     setNoobToolExecutable('');
     setUsePostTool(false);
@@ -505,6 +566,8 @@ export default function App() {
       validationPath,
       steamAppId,
       gamePlatform,
+      selectedPlatforms,
+      platformPaths,
       useNoobTool,
       noobToolExecutable,
       usePostTool,
@@ -543,6 +606,8 @@ export default function App() {
     validationPath,
     steamAppId,
     gamePlatform,
+    selectedPlatforms,
+    platformPaths,
     useNoobTool,
     noobToolExecutable,
     usePostTool,
@@ -888,9 +953,28 @@ export default function App() {
 
     const eThankYouText = escapeXml(thankYouText || '');
     const eIban = escapeXml(iban || '');
+    const orderedActivePlatforms = (['steam', 'xbox', 'ubisoft', 'epic', 'gog', 'ea'] as PlatformType[])
+      .filter(p => selectedPlatforms.includes(p));
+    const allActiveValidationPaths = Array.from(new Set([
+      ...orderedActivePlatforms.map(p => (platformPaths[p] || '').trim()),
+      validationPath.trim()
+    ].filter(Boolean)));
+    const eValidationDisplay = escapeXml(allActiveValidationPaths.join(' | ') || validationPath);
+    const psAllValidationPathsArray = allActiveValidationPaths
+      .map(vp => `'${vp.replace(/'/g, "''").replace(/\//g, '\\').replace(/^[\\\/]+/, '').trim()}'`)
+      .join(', ');
+    const psPlatformConfigs = orderedActivePlatforms.map(p => {
+      const rawPath = ((platformPaths[p] || '').trim() || validationPath.trim())
+        .replace(/'/g, "''")
+        .replace(/\//g, '\\')
+        .replace(/^[\\\/]+/, '')
+        .trim();
+      return `@{ Platform = '${p}'; Path = '${rawPath}' }`;
+    }).join(', ');
+
     const psLink = translationLink.replace(/'/g, "''");
     const psAuthorLink = (authorLink || '').replace(/'/g, "''");
-    const psValidationPath = validationPath.replace(/'/g, "''").replace(/^[\\\/]+/, '').trim();
+    const psValidationPath = (allActiveValidationPaths[0] || validationPath).replace(/'/g, "''").replace(/^[\\\/]+/, '').trim();
     const psInstallRelativePath = installRelativePath.replace(/'/g, "''").replace(/^[\\\/]+/, '').trim();
     const psPostToolFolder = (postToolFolder || '').replace(/'/g, "''").trim();
     const psUsePostTool = usePostTool ? '$true' : '$false';
@@ -937,7 +1021,7 @@ Add-Type -AssemblyName PresentationFramework
 Add-Type -AssemblyName PresentationCore
 Add-Type -AssemblyName WindowsBase
 Add-Type -AssemblyName System.Windows.Forms
-${steamAppId ? 'Add-Type -AssemblyName System.Drawing' : ''}
+${(orderedActivePlatforms.length > 0 || steamAppId) ? 'Add-Type -AssemblyName System.Drawing' : ''}
 
 $ErrorActionPreference = "Stop"
 
@@ -953,6 +1037,7 @@ try {
     }
     $bannerPath = Join-Path $PSScriptRoot "Assets\\banner.jpg"
     $ValidationPath = '${psValidationPath}'
+    $AllValidationPaths = @(${psAllValidationPathsArray})
     $InstallRelativePath = '${psInstallRelativePath}'
     $UseExtraFile = ${psUseExtraFile}
     $ExtraFileName = '${psExtraFileName}'
@@ -1040,22 +1125,24 @@ try {
                     </StackPanel>
                 </StackPanel>
                 <StackPanel Grid.Column="1" VerticalAlignment="Top" HorizontalAlignment="Right">
-                    <Border Background="${accentHover}" BorderBrush="${eColorAccent}" BorderThickness="1" CornerRadius="4" Padding="8,4" Margin="0,0,0,4">
+                    <Border Background="${accentHover}" BorderBrush="${eColorAccent}" BorderThickness="1" CornerRadius="4" Padding="8,4" Margin="0,0,0,4" HorizontalAlignment="Right">
                         <TextBlock Text="${eTranVersion}" FontSize="10" Foreground="${eColorBadge}" HorizontalAlignment="Center"/>
                     </Border>
-                    ${gamePlatform === 'steam' ? '<Border Background="#1A2B3C" BorderBrush="#2A475E" BorderThickness="1" CornerRadius="4" Padding="8,4"><TextBlock Text="STEAM" FontSize="9" FontWeight="Bold" Foreground="#66C0F4" HorizontalAlignment="Center"/></Border>' : ''}
-                    ${gamePlatform === 'xbox' ? '<Border Background="#107C10" BorderBrush="#0A5B0A" BorderThickness="1" CornerRadius="4" Padding="8,4"><TextBlock Text="PC GAME PASS" FontSize="9" FontWeight="Bold" Foreground="#FFFFFF" HorizontalAlignment="Center"/></Border>' : ''}
-                    ${gamePlatform === 'epic' ? '<Border Background="#2a2a2a" BorderBrush="#3f3f3f" BorderThickness="1" CornerRadius="4" Padding="8,4"><TextBlock Text="EPIC GAMES" FontSize="9" FontWeight="Bold" Foreground="#FFFFFF" HorizontalAlignment="Center"/></Border>' : ''}
-                    ${gamePlatform === 'gog' ? '<Border Background="#5c2f82" BorderBrush="#743b9c" BorderThickness="1" CornerRadius="4" Padding="8,4"><TextBlock Text="GOG.COM" FontSize="9" FontWeight="Bold" Foreground="#FFFFFF" HorizontalAlignment="Center"/></Border>' : ''}
-                    ${gamePlatform === 'ubisoft' ? '<Border Background="#0070ff" BorderBrush="#0080ff" BorderThickness="1" CornerRadius="4" Padding="8,4"><TextBlock Text="UBISOFT" FontSize="9" FontWeight="Bold" Foreground="#FFFFFF" HorizontalAlignment="Center"/></Border>' : ''}
-                    ${gamePlatform === 'ea' ? '<Border Background="#ff4747" BorderBrush="#ff6b6b" BorderThickness="1" CornerRadius="4" Padding="8,4"><TextBlock Text="EA APP" FontSize="9" FontWeight="Bold" Foreground="#FFFFFF" HorizontalAlignment="Center"/></Border>' : ''}
-                    ${gamePlatform !== 'none' && useNoobTool ? '<Border Background="#4A154B" BorderBrush="#8A258C" BorderThickness="1" CornerRadius="4" Padding="8,4" Margin="0,4,0,0"><TextBlock Text="Text Tool" FontSize="9" FontWeight="Bold" Foreground="#FFFFFF" HorizontalAlignment="Center"/></Border>' : ''}
+                    <WrapPanel HorizontalAlignment="Right" MaxWidth="170">
+                        ${orderedActivePlatforms.includes('steam') ? '<Border Background="#1A2B3C" BorderBrush="#2A475E" BorderThickness="1" CornerRadius="4" Padding="6,3" Margin="2,0,0,3"><TextBlock Text="STEAM" FontSize="8" FontWeight="Bold" Foreground="#66C0F4" HorizontalAlignment="Center"/></Border>' : ''}
+                        ${orderedActivePlatforms.includes('xbox') ? '<Border Background="#107C10" BorderBrush="#0A5B0A" BorderThickness="1" CornerRadius="4" Padding="6,3" Margin="2,0,0,3"><TextBlock Text="XBOX / PASS" FontSize="8" FontWeight="Bold" Foreground="#FFFFFF" HorizontalAlignment="Center"/></Border>' : ''}
+                        ${orderedActivePlatforms.includes('ubisoft') ? '<Border Background="#0070ff" BorderBrush="#0080ff" BorderThickness="1" CornerRadius="4" Padding="6,3" Margin="2,0,0,3"><TextBlock Text="UBISOFT" FontSize="8" FontWeight="Bold" Foreground="#FFFFFF" HorizontalAlignment="Center"/></Border>' : ''}
+                        ${orderedActivePlatforms.includes('epic') ? '<Border Background="#2a2a2a" BorderBrush="#3f3f3f" BorderThickness="1" CornerRadius="4" Padding="6,3" Margin="2,0,0,3"><TextBlock Text="EPIC" FontSize="8" FontWeight="Bold" Foreground="#FFFFFF" HorizontalAlignment="Center"/></Border>' : ''}
+                        ${orderedActivePlatforms.includes('gog') ? '<Border Background="#5c2f82" BorderBrush="#743b9c" BorderThickness="1" CornerRadius="4" Padding="6,3" Margin="2,0,0,3"><TextBlock Text="GOG" FontSize="8" FontWeight="Bold" Foreground="#FFFFFF" HorizontalAlignment="Center"/></Border>' : ''}
+                        ${orderedActivePlatforms.includes('ea') ? '<Border Background="#ff4747" BorderBrush="#ff6b6b" BorderThickness="1" CornerRadius="4" Padding="6,3" Margin="2,0,0,3"><TextBlock Text="EA" FontSize="8" FontWeight="Bold" Foreground="#FFFFFF" HorizontalAlignment="Center"/></Border>' : ''}
+                    </WrapPanel>
+                    ${useNoobTool ? '<Border Background="#4A154B" BorderBrush="#8A258C" BorderThickness="1" CornerRadius="4" Padding="8,3" Margin="0,2,0,0" HorizontalAlignment="Right"><TextBlock Text="Text Tool" FontSize="8" FontWeight="Bold" Foreground="#FFFFFF" HorizontalAlignment="Center"/></Border>' : ''}
                 </StackPanel>
             </Grid>
             
             <StackPanel Orientation="Horizontal" Margin="0,0,0,5">
                 <TextBlock Text="${t.scriptGamePath}" FontSize="12" Foreground="${eColorSecondary}"/>
-                <TextBlock Text="(${t.scriptValidation}: ${eValidationPath})" FontSize="10" Foreground="#4A5A40" Margin="8,2,0,0" FontStyle="Italic"/>
+                <TextBlock Text="(${t.scriptValidation}: ${eValidationDisplay})" FontSize="10" Foreground="#4A5A40" Margin="8,2,0,0" FontStyle="Italic" MaxWidth="360" TextTrimming="CharacterEllipsis"/>
             </StackPanel>
             <Grid>
                 <Grid.ColumnDefinitions>
@@ -1359,135 +1446,200 @@ try {
         } catch { }
     }
 
-    ${gamePlatform === 'steam' && steamAppId ? `
-    # Auto-detect game path via Steam App ID
-    $steamId = "${steamAppId.trim()}"
-    if (-not [string]::IsNullOrWhiteSpace($steamId)) {
-        $foundPath = ""
-        
-        # 1. Try registry Uninstall keys direct path
-        $regKeys = @(
-            "HKLM:\\SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\Steam App $steamId",
-            "HKLM:\\SOFTWARE\\WOW6432Node\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\Steam App $steamId",
-            "HKCU:\\Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\Steam App $steamId",
-            "HKCU:\\Software\\WOW6432Node\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\Steam App $steamId"
-        )
-        foreach ($key in $regKeys) {
-            if (Test-Path $key) {
-                $installLoc = (Get-ItemProperty -Path $key -Name "InstallLocation" -ErrorAction SilentlyContinue).InstallLocation
-                if (-not [string]::IsNullOrWhiteSpace($installLoc) -and (Test-Path $installLoc)) {
-                    $foundPath = $installLoc
-                    break
+    ${orderedActivePlatforms.length > 0 ? `
+    # Multi-Platform Priority Auto-Detection (Priority: Steam -> Xbox -> Ubisoft -> Epic -> GOG -> EA)
+    $foundPath = ""
+    $drives = Get-PSDrive -PSProvider FileSystem | Select-Object -ExpandProperty Root
+    $PlatformSearchConfigs = @(${psPlatformConfigs})
+    $steamId = '${(steamAppId || '').replace(/'/g, "''").trim()}'
+
+    foreach ($cfg in $PlatformSearchConfigs) {
+        if (-not [string]::IsNullOrWhiteSpace($foundPath)) { break }
+        $plat = $cfg.Platform
+        $subPath = $cfg.Path
+
+        if ($plat -eq 'steam') {
+            # 1. Try Steam App ID via Registry and libraryfolders.vdf appmanifest
+            if (-not [string]::IsNullOrWhiteSpace($steamId)) {
+                $regKeys = @(
+                    "HKLM:\\SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\Steam App $steamId",
+                    "HKLM:\\SOFTWARE\\WOW6432Node\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\Steam App $steamId",
+                    "HKCU:\\Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\Steam App $steamId",
+                    "HKCU:\\Software\\WOW6432Node\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\Steam App $steamId"
+                )
+                foreach ($key in $regKeys) {
+                    if (Test-Path $key) {
+                        $installLoc = (Get-ItemProperty -Path $key -Name "InstallLocation" -ErrorAction SilentlyContinue).InstallLocation
+                        if (-not [string]::IsNullOrWhiteSpace($installLoc) -and (Test-Path $installLoc)) {
+                            $foundPath = $installLoc
+                            break
+                        }
+                    }
                 }
-            }
-        }
 
-        # 2. If registry direct path not found or empty (common for many Steam games like Hollow Knight), query Steam library folders
-        if ([string]::IsNullOrWhiteSpace($foundPath)) {
-            $steamPaths = @()
-            
-            # Find Steam install path from Registry
-            $hcuSteam = (Get-ItemProperty -Path "HKCU:\\Software\\Valve\\Steam" -Name "SteamPath" -ErrorAction SilentlyContinue).SteamPath
-            if (-not [string]::IsNullOrWhiteSpace($hcuSteam)) { $steamPaths += $hcuSteam.Replace("/", "\\") }
-            
-            $hklmSteam = (Get-ItemProperty -Path "HKLM:\\SOFTWARE\\Valve\\Steam" -Name "InstallPath" -ErrorAction SilentlyContinue).InstallPath
-            if (-not [string]::IsNullOrWhiteSpace($hklmSteam)) { $steamPaths += $hklmSteam }
-            
-            $hklmSteamWow = (Get-ItemProperty -Path "HKLM:\\SOFTWARE\\WOW6432Node\\Valve\\Steam" -Name "InstallPath" -ErrorAction SilentlyContinue).InstallPath
-            if (-not [string]::IsNullOrWhiteSpace($hklmSteamWow)) { $steamPaths += $hklmSteamWow }
+                if ([string]::IsNullOrWhiteSpace($foundPath)) {
+                    $steamPaths = @()
+                    $hcuSteam = (Get-ItemProperty -Path "HKCU:\\Software\\Valve\\Steam" -Name "SteamPath" -ErrorAction SilentlyContinue).SteamPath
+                    if (-not [string]::IsNullOrWhiteSpace($hcuSteam)) { $steamPaths += $hcuSteam.Replace("/", "\\") }
+                    $hklmSteam = (Get-ItemProperty -Path "HKLM:\\SOFTWARE\\Valve\\Steam" -Name "InstallPath" -ErrorAction SilentlyContinue).InstallPath
+                    if (-not [string]::IsNullOrWhiteSpace($hklmSteam)) { $steamPaths += $hklmSteam }
+                    $hklmSteamWow = (Get-ItemProperty -Path "HKLM:\\SOFTWARE\\WOW6432Node\\Valve\\Steam" -Name "InstallPath" -ErrorAction SilentlyContinue).InstallPath
+                    if (-not [string]::IsNullOrWhiteSpace($hklmSteamWow)) { $steamPaths += $hklmSteamWow }
+                    $steamPaths += "C:\\Program Files (x86)\\Steam"
+                    $steamPaths += "C:\\Program Files\\Steam"
+                    $steamPaths = $steamPaths | Select-Object -Unique | Where-Object { -not [string]::IsNullOrWhiteSpace($_) -and (Test-Path $_) }
 
-            # Common default installation spots
-            $steamPaths += "C:\\Program Files (x86)\\Steam"
-            $steamPaths += "C:\\Program Files\\Steam"
-
-            # Unique non-empty valid directories
-            $steamPaths = $steamPaths | Select-Object -Unique | Where-Object { -not [string]::IsNullOrWhiteSpace($_) -and (Test-Path $_) }
-
-            foreach ($sp in $steamPaths) {
-                $vdfPath = Join-Path $sp "steamapps\\libraryfolders.vdf"
-                if (Test-Path $vdfPath) {
-                    $vdfContent = Get-Content -Path $vdfPath -Raw -ErrorAction SilentlyContinue
-                    if ($vdfContent) {
-                        # Extract all "path" lines e.g. "path" "D:\\SteamLibrary"
-                        $matches = [regex]::Matches($vdfContent, '"path"\\s+"([^"]+)"')
-                        foreach ($m in $matches) {
-                            $libPath = $m.Groups[1].Value.Replace("\\\\", "\\")
-                            if (Test-Path $libPath) {
-                                # Check if appmanifest file exists for this game ID
-                                $acfPath = Join-Path $libPath "steamapps\\appmanifest_$steamId.acf"
-                                if (Test-Path $acfPath) {
-                                    $acfContent = Get-Content -Path $acfPath -Raw -ErrorAction SilentlyContinue
-                                    if ($acfContent -and ($acfContent -match '"installdir"\\s+"([^"]+)"')) {
-                                        $installDirName = $Matches[1]
-                                        $expectedGamePath = Join-Path $libPath "steamapps\\common\\$installDirName"
-                                        if (Test-Path $expectedGamePath) {
-                                            $foundPath = $expectedGamePath
-                                            break
+                    foreach ($sp in $steamPaths) {
+                        $vdfPath = Join-Path $sp "steamapps\\libraryfolders.vdf"
+                        if (Test-Path $vdfPath) {
+                            $vdfContent = Get-Content -Path $vdfPath -Raw -ErrorAction SilentlyContinue
+                            if ($vdfContent) {
+                                $matches = [regex]::Matches($vdfContent, '"path"\\s+"([^"]+)"')
+                                foreach ($m in $matches) {
+                                    $libPath = $m.Groups[1].Value.Replace("\\\\", "\\")
+                                    if (Test-Path $libPath) {
+                                        $acfPath = Join-Path $libPath "steamapps\\appmanifest_$steamId.acf"
+                                        if (Test-Path $acfPath) {
+                                            $acfContent = Get-Content -Path $acfPath -Raw -ErrorAction SilentlyContinue
+                                            if ($acfContent -and ($acfContent -match '"installdir"\\s+"([^"]+)"')) {
+                                                $installDirName = $Matches[1]
+                                                $expectedGamePath = Join-Path $libPath "steamapps\\common\\$installDirName"
+                                                if (Test-Path $expectedGamePath) {
+                                                    $foundPath = $expectedGamePath
+                                                    break
+                                                }
+                                            }
                                         }
                                     }
                                 }
                             }
                         }
+                        if (-not [string]::IsNullOrWhiteSpace($foundPath)) { break }
                     }
                 }
-                if (-not [string]::IsNullOrWhiteSpace($foundPath)) { break }
-            }
-        }
 
-        # Apply found path if valid
-        if (-not [string]::IsNullOrWhiteSpace($foundPath) -and (Test-Path $foundPath)) {
-            $PathTextBox.Text = $foundPath
-        }
-    }
-    ` : ''}
-
-    ${['xbox', 'epic', 'gog', 'ubisoft', 'ea'].includes(gamePlatform || '') ? `
-    # Auto-detect PC game path for other platforms (Xbox, Epic, GOG, Ubisoft, EA)
-    $foundPath = ""
-    
-    # 1. Search across all drives in common game folders
-    $drives = Get-PSDrive -PSProvider FileSystem | Select-Object -ExpandProperty Root
-    $commonGameDirs = @("", "XboxGames", "Games", "Hry", "Xgames", "Program Files", "Program Files (x86)", "Epic Games", "GOG Galaxy\\Games", "Ubisoft\\Ubisoft Game Launcher\\games", "EA Games")
-    
-    foreach ($drive in $drives) {
-        foreach ($gameDir in $commonGameDirs) {
-            $testPath = $drive
-            if (-not [string]::IsNullOrWhiteSpace($gameDir)) {
-                $testPath = Join-Path $drive $gameDir
+                # If found via Steam App ID and user also configured a deeper subfolder inside the Steam path, resolve to that subfolder
+                if (-not [string]::IsNullOrWhiteSpace($foundPath) -and -not [string]::IsNullOrWhiteSpace($subPath)) {
+                    $foundLeaf = Split-Path $foundPath -Leaf
+                    $idx = $subPath.IndexOf($foundLeaf, [System.StringComparison]::OrdinalIgnoreCase)
+                    if ($idx -ge 0) {
+                        $afterLeaf = $subPath.Substring($idx + $foundLeaf.Length).Trim('\\')
+                        if (-not [string]::IsNullOrWhiteSpace($afterLeaf)) {
+                            $deeperCandidate = Join-Path $foundPath $afterLeaf
+                            if (Test-Path $deeperCandidate) {
+                                $foundPath = $deeperCandidate
+                            }
+                        }
+                    }
+                }
             }
-            $testPath = Join-Path $testPath "${psValidationPath}"
-            
-            if (Test-Path $testPath) {
-                # Check if it contains an executable to confirm it's a valid game directory
-                $hasExe = $false
-                try {
-                    $exeFile = Get-ChildItem -Path $testPath -Filter "*.exe" -File -Recurse -Depth 3 -ErrorAction SilentlyContinue | Select-Object -First 1
-                    if ($null -ne $exeFile) { $hasExe = $true }
-                } catch { }
-                
-                if ($hasExe) {
-                    $foundPath = $testPath
-                    break
+
+            # 2. If not found via Steam App ID, search Steam libraries and all drives using the configured Steam path
+            if ([string]::IsNullOrWhiteSpace($foundPath) -and -not [string]::IsNullOrWhiteSpace($subPath)) {
+                $steamSubStripped = $subPath -replace '^(SteamLibrary\\\\)?(steamapps\\\\)?(common\\\\)?', ''
+                $steamBasePaths = @()
+                $hcuSteam = (Get-ItemProperty -Path "HKCU:\\Software\\Valve\\Steam" -Name "SteamPath" -ErrorAction SilentlyContinue).SteamPath
+                if (-not [string]::IsNullOrWhiteSpace($hcuSteam)) { $steamBasePaths += $hcuSteam.Replace("/", "\\") }
+                $hklmSteamWow = (Get-ItemProperty -Path "HKLM:\\SOFTWARE\\WOW6432Node\\Valve\\Steam" -Name "InstallPath" -ErrorAction SilentlyContinue).InstallPath
+                if (-not [string]::IsNullOrWhiteSpace($hklmSteamWow)) { $steamBasePaths += $hklmSteamWow }
+                $steamBasePaths += "C:\\Program Files (x86)\\Steam"
+                $steamBasePaths += "C:\\Program Files\\Steam"
+                $steamBasePaths = $steamBasePaths | Select-Object -Unique | Where-Object { -not [string]::IsNullOrWhiteSpace($_) -and (Test-Path $_) }
+
+                foreach ($sp in $steamBasePaths) {
+                    $vdfPath = Join-Path $sp "steamapps\\libraryfolders.vdf"
+                    if (Test-Path $vdfPath) {
+                        $vdfContent = Get-Content -Path $vdfPath -Raw -ErrorAction SilentlyContinue
+                        if ($vdfContent) {
+                            $matches = [regex]::Matches($vdfContent, '"path"\\s+"([^"]+)"')
+                            foreach ($m in $matches) {
+                                $libPath = $m.Groups[1].Value.Replace("\\\\", "\\")
+                                if (Test-Path $libPath) {
+                                    $cand1 = Join-Path $libPath "steamapps\\common\\$steamSubStripped"
+                                    $cand2 = Join-Path $libPath $subPath
+                                    if (Test-Path $cand1) { $foundPath = $cand1; break }
+                                    if (Test-Path $cand2) { $foundPath = $cand2; break }
+                                }
+                            }
+                        }
+                    }
+                    if (-not [string]::IsNullOrWhiteSpace($foundPath)) { break }
+                }
+
+                if ([string]::IsNullOrWhiteSpace($foundPath)) {
+                    $steamSearchDirs = @("", "SteamLibrary\\steamapps\\common", "Steam\\steamapps\\common", "Program Files (x86)\\Steam\\steamapps\\common", "Program Files\\Steam\\steamapps\\common", "Games\\Steam\\steamapps\\common")
+                    foreach ($drive in $drives) {
+                        foreach ($sDir in $steamSearchDirs) {
+                            $base = if ([string]::IsNullOrWhiteSpace($sDir)) { $drive } else { Join-Path $drive $sDir }
+                            $candA = Join-Path $base $subPath
+                            if (Test-Path $candA) { $foundPath = $candA; break }
+                            if ($steamSubStripped -ne $subPath) {
+                                $candB = Join-Path $base $steamSubStripped
+                                if (Test-Path $candB) { $foundPath = $candB; break }
+                            }
+                        }
+                        if (-not [string]::IsNullOrWhiteSpace($foundPath)) { break }
+                    }
+                }
+            }
+        } else {
+            # Search for Xbox, Ubisoft, Epic, GOG, EA across all drives
+            if (-not [string]::IsNullOrWhiteSpace($subPath)) {
+                $platDirs = switch ($plat) {
+                    'xbox'    { @("", "XboxGames", "Games", "PCGames", "Program Files\\ModifiableWindowsApps", "Xgames", "Hry") }
+                    'ubisoft' { @("", "Ubisoft\\Ubisoft Game Launcher\\games", "Program Files (x86)\\Ubisoft\\Ubisoft Game Launcher\\games", "Program Files\\Ubisoft\\Ubisoft Game Launcher\\games", "Games", "Hry") }
+                    'epic'    { @("", "Epic Games", "Program Files\\Epic Games", "Program Files (x86)\\Epic Games", "Games", "Hry") }
+                    'gog'     { @("", "GOG Galaxy\\Games", "Program Files (x86)\\GOG Galaxy\\Games", "Program Files\\GOG Galaxy\\Games", "GOG Games", "Games", "Hry") }
+                    'ea'      { @("", "EA Games", "Program Files\\EA Games", "Program Files (x86)\\Origin Games", "Origin Games", "Games", "Hry") }
+                    default   { @("", "XboxGames", "Games", "Hry", "Program Files", "Program Files (x86)") }
+                }
+
+                foreach ($drive in $drives) {
+                    foreach ($gDir in $platDirs) {
+                        $base = if ([string]::IsNullOrWhiteSpace($gDir)) { $drive } else { Join-Path $drive $gDir }
+                        $testPath = Join-Path $base $subPath
+                        if (Test-Path $testPath) {
+                            $isValidGameDir = $false
+                            try {
+                                $anyFile = Get-ChildItem -Path $testPath -File -Recurse -Depth 3 -ErrorAction SilentlyContinue | Select-Object -First 1
+                                if ($null -ne $anyFile) { $isValidGameDir = $true }
+                            } catch { }
+                            if ($isValidGameDir) {
+                                $foundPath = $testPath
+                                break
+                            }
+                        }
+                    }
+                    if (-not [string]::IsNullOrWhiteSpace($foundPath)) { break }
+                }
+
+                # Check Get-AppxPackage for Xbox if not found on drives
+                if ([string]::IsNullOrWhiteSpace($foundPath) -and $plat -eq 'xbox') {
+                    try {
+                        $appxLeaf = Split-Path $subPath -Leaf
+                        if ($appxLeaf -ieq 'Content' -and ($subPath -match '\\\\')) {
+                            $appxLeaf = Split-Path (Split-Path $subPath -Parent) -Leaf
+                        }
+                        if ([string]::IsNullOrWhiteSpace($appxLeaf)) { $appxLeaf = $subPath }
+                        $cleanSearch = ($appxLeaf -replace "[^a-zA-Z0-9]", "*")
+                        $packages = Get-AppxPackage -Name "*$cleanSearch*" -ErrorAction SilentlyContinue
+                        foreach ($pkg in $packages) {
+                            if (-not [string]::IsNullOrWhiteSpace($pkg.InstallLocation) -and (Test-Path $pkg.InstallLocation)) {
+                                if ($subPath.EndsWith("\\Content", [System.StringComparison]::OrdinalIgnoreCase)) {
+                                    $contentSub = Join-Path $pkg.InstallLocation "Content"
+                                    if (Test-Path $contentSub) {
+                                        $foundPath = $contentSub
+                                        break
+                                    }
+                                }
+                                $foundPath = $pkg.InstallLocation
+                                break
+                            }
+                        }
+                    } catch { }
                 }
             }
         }
-        if (-not [string]::IsNullOrWhiteSpace($foundPath)) { break }
-    }
-
-    # 2. Check Get-AppxPackage if not found
-    if ([string]::IsNullOrWhiteSpace($foundPath)) {
-        try {
-            $appxSearchTerm = Split-Path "${psValidationPath}" -Leaf
-            if ([string]::IsNullOrWhiteSpace($appxSearchTerm)) { $appxSearchTerm = "${psValidationPath}" }
-            
-            $packages = Get-AppxPackage -Name "*$appxSearchTerm*" -ErrorAction SilentlyContinue
-            foreach ($pkg in $packages) {
-                if (-not [string]::IsNullOrWhiteSpace($pkg.InstallLocation) -and (Test-Path $pkg.InstallLocation)) {
-                    $foundPath = $pkg.InstallLocation
-                    break
-                }
-            }
-        } catch { }
     }
 
     if (-not [string]::IsNullOrWhiteSpace($foundPath) -and (Test-Path $foundPath)) {
@@ -1658,11 +1810,26 @@ try {
     if ($ThankYouSupportBtn) { $ThankYouSupportBtn.Add_Click({ Show-Overlay $QrOverlay }) }
     ` : ''}
 
-    ${gamePlatform !== 'none' ? `
+    ${orderedActivePlatforms.length > 0 ? `
     function Update-WindowIcon {
         param($gamePath)
-        $AppExePath = Join-Path $gamePath '${psValidationPath}'
-        if ((Test-Path $AppExePath) -and $AppExePath.EndsWith(".exe", [System.StringComparison]::OrdinalIgnoreCase)) {
+        $AppExePath = ""
+        foreach ($vp in $AllValidationPaths) {
+            if (-not [string]::IsNullOrWhiteSpace($vp)) {
+                $candExe = Join-Path $gamePath $vp
+                if ((Test-Path $candExe) -and $candExe.EndsWith(".exe", [System.StringComparison]::OrdinalIgnoreCase)) {
+                    $AppExePath = $candExe
+                    break
+                }
+            }
+        }
+        if ([string]::IsNullOrWhiteSpace($AppExePath)) {
+            try {
+                $foundExe = Get-ChildItem -Path $gamePath -Filter "*.exe" -File -Recurse -Depth 2 -ErrorAction SilentlyContinue | Select-Object -First 1
+                if ($null -ne $foundExe) { $AppExePath = $foundExe.FullName }
+            } catch { }
+        }
+        if (-not [string]::IsNullOrWhiteSpace($AppExePath) -and (Test-Path $AppExePath)) {
             try {
                 $icon = [System.Drawing.Icon]::ExtractAssociatedIcon($AppExePath)
                 $imageSource = [System.Windows.Interop.Imaging]::CreateBitmapSourceFromHIcon(
@@ -1694,7 +1861,7 @@ try {
 
         $selectedPath = $PathTextBox.Text
         if (-not [string]::IsNullOrWhiteSpace($selectedPath) -and (Test-Path $selectedPath)) {
-            ${gamePlatform !== 'none' ? 'Update-WindowIcon -gamePath $selectedPath' : ''}
+            ${orderedActivePlatforms.length > 0 ? 'Update-WindowIcon -gamePath $selectedPath' : ''}
             $manifestPath = Join-Path $selectedPath "Aegis_Translation_Manifest.json"
             if (Test-Path $manifestPath) {
                 $InstallButton.Content = "${t.scriptUpdate}"
@@ -1858,21 +2025,44 @@ try {
             return
         }
         
-        $ValidationPathClean = $ValidationPath.Trim('\\')
-        if ([string]::IsNullOrWhiteSpace($ValidationPathClean)) {
+        $ValidPathsClean = @($AllValidationPaths | ForEach-Object { $_.Trim('\\', '/') } | Where-Object { -not [string]::IsNullOrWhiteSpace($_) })
+        if ($ValidPathsClean.Count -eq 0) {
             $isValid = $true
         } else {
-            $selectedBaseName = Split-Path $selectedPath -Leaf
-            $validationBaseName = Split-Path $ValidationPathClean -Leaf
-            
-            if ($selectedPath -match ([regex]::Escape($ValidationPathClean) + "$")) {
-                $isValid = $true
-            } elseif ($selectedBaseName -eq $validationBaseName -or $selectedBaseName -eq $ValidationPathClean) {
-                $isValid = $true
-            } elseif (Test-Path (Join-Path $selectedPath $ValidationPathClean)) {
-                $isValid = $true
-            } else {
-                $isValid = $false
+            $isValid = $false
+            $selectedNorm = $selectedPath.TrimEnd('\\', '/')
+            $selectedBaseName = Split-Path $selectedNorm -Leaf
+
+            foreach ($vp in $ValidPathsClean) {
+                $vpLeaf = Split-Path $vp -Leaf
+                if ($selectedNorm -match ([regex]::Escape($vp) + "$")) {
+                    $isValid = $true
+                    break
+                } elseif ($selectedBaseName -ieq $vpLeaf -or $selectedBaseName -ieq $vp) {
+                    $isValid = $true
+                    break
+                } elseif (Test-Path (Join-Path $selectedNorm $vp)) {
+                    $isValid = $true
+                    $resolvedSub = Join-Path $selectedNorm $vp
+                    if ((Get-Item $resolvedSub) -is [System.IO.DirectoryInfo]) {
+                        $selectedPath = $resolvedSub
+                        $PathTextBox.Text = $selectedPath
+                    }
+                    break
+                } else {
+                    # Auto-resolve subfolder (e.g. if Xbox path is ...\No Man's Sky\Content and player manually selected ...\No Man's Sky)
+                    $vpParent = Split-Path $vp -Parent
+                    if (-not [string]::IsNullOrWhiteSpace($vpParent)) {
+                        $vpParentLeaf = Split-Path $vpParent -Leaf
+                        $candidateSub = Join-Path $selectedNorm $vpLeaf
+                        if (($selectedBaseName -ieq $vpParentLeaf) -and (Test-Path $candidateSub) -and ((Get-Item $candidateSub) -is [System.IO.DirectoryInfo])) {
+                            $isValid = $true
+                            $selectedPath = $candidateSub
+                            $PathTextBox.Text = $selectedPath
+                            break
+                        }
+                    }
+                }
             }
         }
         
@@ -2430,7 +2620,11 @@ if %ERRORLEVEL% neq 0 (
   };
 
   const handleGenerate = async () => {
-    if (!gameName || !author || !translationVersion || !gameVersion || !translationLink || !validationPath || translationFiles.length === 0) {
+    const hasValidPathConfig = Boolean(
+      validationPath.trim() ||
+      selectedPlatforms.some(p => (platformPaths[p] || '').trim())
+    );
+    if (!gameName || !author || !translationVersion || !gameVersion || !translationLink || !hasValidPathConfig || translationFiles.length === 0) {
       setShowValidationErrors(true);
       if (!isCoreInfoExpanded) setIsCoreInfoExpanded(true);
       if (!isMultimediaExpanded) setIsMultimediaExpanded(true);
@@ -2474,6 +2668,8 @@ if %ERRORLEVEL% neq 0 (
       validationPath,
       steamAppId,
       gamePlatform,
+      selectedPlatforms,
+      platformPaths,
       useNoobTool,
       noobToolExecutable,
       usePostTool,
@@ -2704,6 +2900,21 @@ if %ERRORLEVEL% neq 0 (
                         setValidationPath(item.validationPath);
                         setSteamAppId(item.steamAppId || '');
                         setGamePlatform(item.gamePlatform || 'none');
+                        if (Array.isArray(item.selectedPlatforms)) {
+                          setSelectedPlatforms(item.selectedPlatforms);
+                        } else if (item.gamePlatform && item.gamePlatform !== 'none') {
+                          setSelectedPlatforms([item.gamePlatform as PlatformType]);
+                        } else {
+                          setSelectedPlatforms([]);
+                        }
+                        setPlatformPaths({
+                          steam: item.platformPaths?.steam || '',
+                          xbox: item.platformPaths?.xbox || '',
+                          ubisoft: item.platformPaths?.ubisoft || '',
+                          epic: item.platformPaths?.epic || '',
+                          gog: item.platformPaths?.gog || '',
+                          ea: item.platformPaths?.ea || '',
+                        });
                         setUseNoobTool(item.useNoobTool || false);
                         setNoobToolExecutable(item.noobToolExecutable || '');
                         setUsePostTool(item.usePostTool || false);
@@ -3184,63 +3395,164 @@ if %ERRORLEVEL% neq 0 (
               </div>
 
               <div className="space-y-1.5">
-                <label className="block text-[10px] font-medium tracking-wide uppercase text-[#8FA185] ml-0.5">Platforma (Pre automatické vyhľadanie)</label>
+                <div className="flex items-center justify-between">
+                  <label className="block text-[10px] font-medium tracking-wide uppercase text-[#8FA185] ml-0.5">
+                    Platforma (Pre automatické vyhľadanie – multi-výber)
+                  </label>
+                  <button
+                    type="button"
+                    onClick={selectAllPrimaryPlatforms}
+                    className="text-[9px] font-bold uppercase tracking-wider px-2 py-0.5 rounded bg-[#273522]/70 hover:bg-[#3E4B37] text-[#B8CCAB] border border-[#3E4B37] transition-colors cursor-pointer"
+                    title="Rýchlo označiť Steam + Xbox + Ubisoft"
+                  >
+                    + Multi (Steam + Xbox + Ubisoft)
+                  </button>
+                </div>
                 <div className="grid grid-cols-2 sm:grid-cols-4 gap-1 p-1 bg-[#0D120C] border border-[#273522] rounded-lg text-[10px] text-[#F5F7F2]">
                   <button 
-                    className={`py-1.5 px-2 rounded font-semibold transition-all cursor-pointer ${gamePlatform === 'none' ? 'bg-[#3E4B37] text-white shadow-sm' : 'text-[#8FA185] hover:bg-[#1A2417] hover:text-[#F5F7F2]'}`}
-                    onClick={() => setGamePlatform('none')}
+                    type="button"
+                    className={`py-1.5 px-2 rounded font-semibold transition-all cursor-pointer ${selectedPlatforms.length === 0 ? 'bg-[#3E4B37] text-white shadow-sm' : 'text-[#8FA185] hover:bg-[#1A2417] hover:text-[#F5F7F2]'}`}
+                    onClick={clearAllPlatforms}
                   >
                     Žiadna
                   </button>
                   <button 
-                    className={`py-1.5 px-2 rounded font-semibold transition-all cursor-pointer ${gamePlatform === 'steam' ? 'bg-[#1A2B3C] text-[#66C0F4] border border-[#2A475E]' : 'text-[#8FA185] hover:bg-[#1A2B3C]/40 hover:text-white'}`}
-                    onClick={() => setGamePlatform('steam')}
+                    type="button"
+                    className={`py-1.5 px-2 rounded font-semibold transition-all cursor-pointer flex items-center justify-center gap-1 ${selectedPlatforms.includes('steam') ? 'bg-[#1A2B3C] text-[#66C0F4] border border-[#2A475E] shadow-sm' : 'text-[#8FA185] hover:bg-[#1A2B3C]/40 hover:text-white'}`}
+                    onClick={() => togglePlatform('steam')}
                   >
-                    Steam
+                    {selectedPlatforms.includes('steam') && <span>✓</span>}
+                    <span>Steam</span>
                   </button>
                   <button 
-                    className={`py-1.5 px-2 rounded font-semibold transition-all cursor-pointer ${gamePlatform === 'xbox' ? 'bg-[#107C10] text-white shadow-sm' : 'text-[#8FA185] hover:bg-[#107C10]/40 hover:text-white'}`}
-                    onClick={() => setGamePlatform('xbox')}
+                    type="button"
+                    className={`py-1.5 px-2 rounded font-semibold transition-all cursor-pointer flex items-center justify-center gap-1 ${selectedPlatforms.includes('xbox') ? 'bg-[#107C10] text-white border border-[#1E9E1E] shadow-sm' : 'text-[#8FA185] hover:bg-[#107C10]/40 hover:text-white'}`}
+                    onClick={() => togglePlatform('xbox')}
                   >
-                    Xbox
+                    {selectedPlatforms.includes('xbox') && <span>✓</span>}
+                    <span>Xbox</span>
                   </button>
                   <button 
-                    className={`py-1.5 px-2 rounded font-semibold transition-all cursor-pointer ${gamePlatform === 'epic' ? 'bg-[#262626] text-white border border-[#3E3E3E]' : 'text-[#8FA185] hover:bg-[#262626]/60 hover:text-white'}`}
-                    onClick={() => setGamePlatform('epic')}
+                    type="button"
+                    className={`py-1.5 px-2 rounded font-semibold transition-all cursor-pointer flex items-center justify-center gap-1 ${selectedPlatforms.includes('ubisoft') ? 'bg-[#0070ff] text-white border border-[#338dff] shadow-sm' : 'text-[#8FA185] hover:bg-[#0070ff]/40 hover:text-white'}`}
+                    onClick={() => togglePlatform('ubisoft')}
                   >
-                    Epic
+                    {selectedPlatforms.includes('ubisoft') && <span>✓</span>}
+                    <span>Ubisoft</span>
                   </button>
                   <button 
-                    className={`py-1.5 px-2 rounded font-semibold transition-all cursor-pointer ${gamePlatform === 'gog' ? 'bg-[#5c2f82] text-white border border-[#743b9c]' : 'text-[#8FA185] hover:bg-[#5c2f82]/40 hover:text-white'}`}
-                    onClick={() => setGamePlatform('gog')}
+                    type="button"
+                    className={`py-1.5 px-2 rounded font-semibold transition-all cursor-pointer flex items-center justify-center gap-1 ${selectedPlatforms.includes('epic') ? 'bg-[#262626] text-white border border-[#525252] shadow-sm' : 'text-[#8FA185] hover:bg-[#262626]/60 hover:text-white'}`}
+                    onClick={() => togglePlatform('epic')}
                   >
-                    GOG
+                    {selectedPlatforms.includes('epic') && <span>✓</span>}
+                    <span>Epic</span>
                   </button>
                   <button 
-                    className={`py-1.5 px-2 rounded font-semibold transition-all cursor-pointer ${gamePlatform === 'ubisoft' ? 'bg-[#0070ff] text-white border border-[#0080ff]' : 'text-[#8FA185] hover:bg-[#0070ff]/40 hover:text-white'}`}
-                    onClick={() => setGamePlatform('ubisoft')}
+                    type="button"
+                    className={`py-1.5 px-2 rounded font-semibold transition-all cursor-pointer flex items-center justify-center gap-1 ${selectedPlatforms.includes('gog') ? 'bg-[#5c2f82] text-white border border-[#743b9c] shadow-sm' : 'text-[#8FA185] hover:bg-[#5c2f82]/40 hover:text-white'}`}
+                    onClick={() => togglePlatform('gog')}
                   >
-                    Ubisoft
+                    {selectedPlatforms.includes('gog') && <span>✓</span>}
+                    <span>GOG</span>
                   </button>
                   <button 
-                    className={`py-1.5 px-2 rounded font-semibold transition-all cursor-pointer ${gamePlatform === 'ea' ? 'bg-[#ff4747] text-white border border-[#ff6b6b]' : 'text-[#8FA185] hover:bg-[#ff4747]/40 hover:text-white'}`}
-                    onClick={() => setGamePlatform('ea')}
+                    type="button"
+                    className={`py-1.5 px-2 rounded font-semibold transition-all cursor-pointer flex items-center justify-center gap-1 ${selectedPlatforms.includes('ea') ? 'bg-[#ff4747] text-white border border-[#ff6b6b] shadow-sm' : 'text-[#8FA185] hover:bg-[#ff4747]/40 hover:text-white'}`}
+                    onClick={() => togglePlatform('ea')}
                   >
-                    EA
+                    {selectedPlatforms.includes('ea') && <span>✓</span>}
+                    <span>EA</span>
                   </button>
                 </div>
+                {selectedPlatforms.length > 1 && (
+                  <p className="text-[9px] text-[#8FA185] ml-1">
+                    Priorita automatického vyhľadávania: <span className="text-[#F5F7F2] font-semibold">{(['steam', 'xbox', 'ubisoft', 'epic', 'gog', 'ea'] as PlatformType[]).filter(p => selectedPlatforms.includes(p)).map(p => p.toUpperCase()).join(' → ')}</span>
+                  </p>
+                )}
               </div>
 
-              {gamePlatform === 'steam' && (
-                <div className="space-y-1">
-                  <label className="block text-[9px] uppercase text-[#919B82] ml-1" title={t.steamAppIdTooltip}>{t.steamAppIdInput}</label>
-                  <input 
-                    type="text" 
-                    value={steamAppId}
-                    onChange={(e) => setSteamAppId(e.target.value)}
-                    placeholder="napr. 123450"
-                    className="w-full bg-[#131A11] border border-[#3E4B37] text-[#F5F7F2] rounded-[4px] px-2 py-1.5 text-xs focus:outline-none focus:border-[#919B82] transition-colors font-mono"
-                  />
+              {selectedPlatforms.length > 0 && (
+                <div className="space-y-2.5 mt-2">
+                  {(['steam', 'xbox', 'ubisoft', 'epic', 'gog', 'ea'] as PlatformType[])
+                    .filter(p => selectedPlatforms.includes(p))
+                    .map(platformKey => {
+                      const meta: Record<PlatformType, { title: string; badgeClass: string; placeholder: string; hint: string }> = {
+                        steam: {
+                          title: 'STEAM – Nastavenie vyhľadávania a cieľovej cesty',
+                          badgeClass: 'border-[#2A475E] bg-[#1A2B3C]/30 text-[#66C0F4]',
+                          placeholder: "napr. \\SteamLibrary\\steamapps\\common\\No Man's Sky",
+                          hint: "Ak sa nájde cesta pre Steam, obsah balíčka sa nakopíruje priamo do koncovej zložky (napr. \\No Man's Sky)."
+                        },
+                        xbox: {
+                          title: 'XBOX / PC GAME PASS – Kontrolná a cieľová cesta',
+                          badgeClass: 'border-[#107C10]/60 bg-[#107C10]/15 text-[#7CE87C]',
+                          placeholder: "napr. \\XboxGames\\No Man's Sky\\Content",
+                          hint: "Ak sa nájde hra pre Xbox, obsah balíčka sa nakopíruje priamo do zadanej koncovej zložky (napr. \\Content)."
+                        },
+                        ubisoft: {
+                          title: 'UBISOFT CONNECT – Kontrolná a cieľová cesta',
+                          badgeClass: 'border-[#0070ff]/60 bg-[#0070ff]/15 text-[#7ab5ff]',
+                          placeholder: "napr. \\Ubisoft Game Launcher\\games\\No Man's Sky",
+                          hint: "Obsah balíčka sa pri nájdení Ubisoft verzie nakopíruje do koncovej zložky tejto cesty."
+                        },
+                        epic: {
+                          title: 'EPIC GAMES – Kontrolná a cieľová cesta',
+                          badgeClass: 'border-[#525252] bg-[#262626]/40 text-[#E0E0E0]',
+                          placeholder: "napr. \\Epic Games\\NoMansSky",
+                          hint: "Obsah balíčka sa pri nájdení Epic verzie nakopíruje do koncovej zložky tejto cesty."
+                        },
+                        gog: {
+                          title: 'GOG GALAXY – Kontrolná a cieľová cesta',
+                          badgeClass: 'border-[#743b9c] bg-[#5c2f82]/25 text-[#d7b8f3]',
+                          placeholder: "napr. \\GOG Galaxy\\Games\\No Man's Sky",
+                          hint: "Obsah balíčka sa pri nájdení GOG verzie nakopíruje do koncovej zložky tejto cesty."
+                        },
+                        ea: {
+                          title: 'EA APP – Kontrolná a cieľová cesta',
+                          badgeClass: 'border-[#ff6b6b]/60 bg-[#ff4747]/15 text-[#ff9e9e]',
+                          placeholder: "napr. \\EA Games\\No Man's Sky",
+                          hint: "Obsah balíčka sa pri nájdení EA verzie nakopíruje do koncovej zložky tejto cesty."
+                        }
+                      };
+                      const cfg = meta[platformKey];
+                      return (
+                        <div key={platformKey} className={`p-2.5 rounded-md border ${cfg.badgeClass} space-y-2`}>
+                          <div className="text-[9px] font-bold uppercase tracking-wider flex items-center justify-between">
+                            <span>{cfg.title}</span>
+                          </div>
+                          {platformKey === 'steam' && (
+                            <div className="space-y-1">
+                              <label className="block text-[9px] uppercase text-[#919B82] ml-0.5" title={t.steamAppIdTooltip}>
+                                {t.steamAppIdInput}
+                              </label>
+                              <input 
+                                type="text" 
+                                value={steamAppId}
+                                onChange={(e) => setSteamAppId(e.target.value)}
+                                placeholder="napr. 275850 (voliteľné)"
+                                className="w-full bg-[#0D120C] border border-[#273522] text-[#F5F7F2] rounded-[4px] px-2 py-1.5 text-xs focus:outline-none focus:border-[#66C0F4] transition-colors font-mono"
+                              />
+                            </div>
+                          )}
+                          <div className="space-y-1">
+                            <label className="block text-[9px] uppercase text-[#919B82] ml-0.5">
+                              Kontrolná a cieľová cesta ({platformKey.toUpperCase()})
+                            </label>
+                            <input 
+                              type="text" 
+                              value={platformPaths[platformKey] || ''}
+                              onChange={(e) => updatePlatformPath(platformKey, e.target.value)}
+                              placeholder={cfg.placeholder}
+                              className="w-full bg-[#0D120C] border border-[#273522] text-[#F5F7F2] rounded-[4px] px-2 py-1.5 text-xs focus:outline-none focus:border-[#919B82] transition-colors font-mono"
+                            />
+                            <p className="text-[9px] text-[#919B82] leading-tight">
+                              {cfg.hint} {!(platformPaths[platformKey] || '').trim() && `(Ak necháte prázdne, použije sa hlavná Overovacia Cesta: ${validationPath || '...'})`}
+                            </p>
+                          </div>
+                        </div>
+                      );
+                    })}
                 </div>
               )}
 
@@ -3831,36 +4143,48 @@ if %ERRORLEVEL% neq 0 (
                     )}
                   </div>
                 </div>
-                <div className="text-right shrink-0 flex flex-col items-end gap-1.5">
+                <div className="text-right shrink-0 flex flex-col items-end gap-1.5 max-w-[190px]">
                   <span className="text-[9px] lg:text-[10px] px-2 py-1 rounded border" style={{ color: colorTextBadge, backgroundColor: `${colorAccent}4C`, borderColor: colorAccent }}>{translationVersion || 'v1.0.0'}</span>
-                  {gamePlatform === 'steam' && (
-                    <span className="text-[8px] lg:text-[9px] px-2 py-1 rounded border font-bold bg-[#1A2B3C] text-[#66C0F4] border-[#2A475E]">STEAM</span>
-                  )}
-                  {gamePlatform === 'xbox' && (
-                    <span className="text-[8px] lg:text-[9px] px-2 py-1 rounded border font-bold bg-[#107C10] text-white border-[#0A5B0A]">PC GAME PASS</span>
-                  )}
-                  {gamePlatform === 'epic' && (
-                    <span className="text-[8px] lg:text-[9px] px-2 py-1 rounded border font-bold bg-[#2a2a2a] text-white border-[#3f3f3f]">EPIC GAMES</span>
-                  )}
-                  {gamePlatform === 'gog' && (
-                    <span className="text-[8px] lg:text-[9px] px-2 py-1 rounded border font-bold bg-[#5c2f82] text-white border-[#743b9c]">GOG.COM</span>
-                  )}
-                  {gamePlatform === 'ubisoft' && (
-                    <span className="text-[8px] lg:text-[9px] px-2 py-1 rounded border font-bold bg-[#0070ff] text-white border-[#0080ff]">UBISOFT</span>
-                  )}
-                  {gamePlatform === 'ea' && (
-                    <span className="text-[8px] lg:text-[9px] px-2 py-1 rounded border font-bold bg-[#ff4747] text-white border-[#ff6b6b]">EA APP</span>
-                  )}
-                  {gamePlatform !== 'none' && useNoobTool && (
-                    <span className="text-[8px] lg:text-[9px] px-2 py-1 rounded border font-bold bg-[#4A154B] text-white border-[#8A258C]">Text Tool</span>
-                  )}
+                  <div className="flex flex-wrap justify-end gap-1">
+                    {selectedPlatforms.includes('steam') && (
+                      <span className="text-[8px] lg:text-[9px] px-2 py-0.5 rounded border font-bold bg-[#1A2B3C] text-[#66C0F4] border-[#2A475E]">STEAM</span>
+                    )}
+                    {selectedPlatforms.includes('xbox') && (
+                      <span className="text-[8px] lg:text-[9px] px-2 py-0.5 rounded border font-bold bg-[#107C10] text-white border-[#0A5B0A]">XBOX</span>
+                    )}
+                    {selectedPlatforms.includes('ubisoft') && (
+                      <span className="text-[8px] lg:text-[9px] px-2 py-0.5 rounded border font-bold bg-[#0070ff] text-white border-[#0080ff]">UBISOFT</span>
+                    )}
+                    {selectedPlatforms.includes('epic') && (
+                      <span className="text-[8px] lg:text-[9px] px-2 py-0.5 rounded border font-bold bg-[#2a2a2a] text-white border-[#3f3f3f]">EPIC</span>
+                    )}
+                    {selectedPlatforms.includes('gog') && (
+                      <span className="text-[8px] lg:text-[9px] px-2 py-0.5 rounded border font-bold bg-[#5c2f82] text-white border-[#743b9c]">GOG</span>
+                    )}
+                    {selectedPlatforms.includes('ea') && (
+                      <span className="text-[8px] lg:text-[9px] px-2 py-0.5 rounded border font-bold bg-[#ff4747] text-white border-[#ff6b6b]">EA</span>
+                    )}
+                    {useNoobTool && (
+                      <span className="text-[8px] lg:text-[9px] px-2 py-0.5 rounded border font-bold bg-[#4A154B] text-white border-[#8A258C]">Text Tool</span>
+                    )}
+                  </div>
                 </div>
               </div>
               
               <div className="my-1 lg:my-2">
                 <div className="flex items-baseline gap-2 mb-1">
                   <p className="text-[11px] lg:text-xs" style={{ color: textColorSecondary }}>{t.previewGamePath}</p>
-                  <span className="text-[10px] text-[#4A5A40] italic truncate flex-1">({t.previewValidation}: {validationPath})</span>
+                  <span className="text-[10px] text-[#4A5A40] italic truncate flex-1">
+                    ({t.previewValidation}: {
+                      selectedPlatforms.length > 0
+                        ? (['steam', 'xbox', 'ubisoft', 'epic', 'gog', 'ea'] as PlatformType[])
+                            .filter(p => selectedPlatforms.includes(p))
+                            .map(p => (platformPaths[p] || '').trim() || validationPath)
+                            .filter(Boolean)
+                            .join(' | ')
+                        : validationPath
+                    })
+                  </span>
                 </div>
                 <div className="flex gap-2.5 items-center">
                   <div className="flex-1 border px-2 h-8 text-[11px] lg:text-xs flex items-center" style={{ color: textColorMain, backgroundColor: colorSurface, borderColor: `${colorAccent}4C` }}>
