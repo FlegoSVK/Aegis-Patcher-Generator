@@ -24,6 +24,12 @@ import {
   loadBannerAsset,
   deleteBannerAsset
 } from './bannerStorage';
+import {
+  extractColorsFromBanner,
+  BannerColorAnalysis,
+  ExtractedThemePalette
+} from './colorExtractor';
+import { CodeViewerPanel } from './components/CodeViewerPanel';
 import { 
   Package, 
   Image as ImageIcon, 
@@ -34,7 +40,15 @@ import {
   ChevronDown,
   X,
   Copy,
-  Sparkles
+  Sparkles,
+  Palette,
+  Gamepad2,
+  Code2,
+  Eye,
+  Wand2,
+  Monitor,
+  Sun,
+  Moon
 } from 'lucide-react';
 import { motion, AnimatePresence } from 'motion/react';
 import ReactCrop, { type Crop, PixelCrop, centerCrop, makeAspectCrop } from 'react-image-crop';
@@ -272,7 +286,12 @@ export default function App() {
   const [postToolFiles, setPostToolFiles] = useState<{file: File, path: string}[]>([]);
   const [isDragActive, setIsDragActive] = useState(false);
   const [isPostToolDragActive, setIsPostToolDragActive] = useState(false);
-  const [previewStep, setPreviewStep] = useState<1|2|3|4>(1);
+  const [previewStep, setPreviewStep] = useState<1 | 2 | 3 | 4 | 'update'>(1);
+  const [activeSidebarTab, setActiveSidebarTab] = useState<'project' | 'visual' | 'platforms' | 'files'>('project');
+  const [rightPanelMode, setRightPanelMode] = useState<'preview' | 'code'>('preview');
+  const [previewBackdrop, setPreviewBackdrop] = useState<'studio' | 'desktop'>('studio');
+  const [bannerAnalysis, setBannerAnalysis] = useState<BannerColorAnalysis | null>(null);
+  const [appliedThemeFeedback, setAppliedThemeFeedback] = useState<string>('');
 
   const traverseFileTree = (entry: any, path: string = ""): Promise<{file: File, path: string}[]> => {
     return new Promise((resolve) => {
@@ -707,7 +726,10 @@ export default function App() {
 
   // Keep current session banner metadata synced in IndexedDB when user edits path/placement/position
   useEffect(() => {
-    if (!bannerPreview) return;
+    if (!bannerPreview) {
+      setBannerAnalysis(null);
+      return;
+    }
     saveBannerAsset({
       id: '__current__',
       sourcePath: bannerSourcePath,
@@ -719,7 +741,26 @@ export default function App() {
       fullWindowBackground,
       updatedAt: Date.now(),
     });
+    extractColorsFromBanner(bannerPreview).then((analysis) => {
+      setBannerAnalysis(analysis);
+    });
   }, [bannerPreview, originalBannerSrc, bannerSourcePath, bannerCrop, bannerCropMode, bannerPosition, fullWindowBackground]);
+
+  const applyExtractedPalette = (palette: ExtractedThemePalette, label: string) => {
+    setColorBg(palette.colorBg);
+    setColorSurface(palette.colorSurface);
+    setColorAccent(palette.colorAccent);
+    setTextColorMain(palette.textColorMain);
+    setTextColorSecondary(palette.textColorSecondary);
+    setColorTextTitle(palette.colorTextTitle);
+    setColorTextLink(palette.colorTextLink);
+    setColorTextStatus(palette.colorTextStatus);
+    setColorTextButton(palette.colorTextButton);
+    setColorTextButtonPrimary(palette.colorTextButtonPrimary);
+    setColorTextBadge(palette.colorTextBadge);
+    setAppliedThemeFeedback(label);
+    setTimeout(() => setAppliedThemeFeedback(''), 2200);
+  };
 
   const bannerInputRef = useRef<HTMLInputElement>(null);
   const qrInputRef = useRef<HTMLInputElement>(null);
@@ -2211,6 +2252,35 @@ try {
         if (-not (Test-Path $targetInstallPath)) {
             try { New-Item -ItemType Directory -Force -Path $targetInstallPath | Out-Null } catch { }
         }
+
+        # Check if game executable is currently running from the game folder to prevent locked-file errors
+        $runningGameProcs = @()
+        try {
+            $procCheckRoot = $selectedPath.TrimEnd('\\', '/')
+            if ((Split-Path $procCheckRoot -Leaf) -ieq 'Content') {
+                $parentDir = Split-Path $procCheckRoot -Parent
+                if (-not [string]::IsNullOrWhiteSpace($parentDir)) { $procCheckRoot = $parentDir }
+            }
+            $runningGameProcs = @(Get-Process -ErrorAction SilentlyContinue | Where-Object {
+                try {
+                    $pPath = $_.MainModule.FileName
+                    -not [string]::IsNullOrWhiteSpace($pPath) -and $pPath.StartsWith($procCheckRoot, [System.StringComparison]::OrdinalIgnoreCase)
+                } catch { $false }
+            })
+        } catch { }
+
+        if ($runningGameProcs.Count -gt 0) {
+            $procNames = ($runningGameProcs | Select-Object -ExpandProperty ProcessName -Unique) -join ", "
+            $closeChoice = [System.Windows.Forms.MessageBox]::Show("Zistili sme, že hra je momentálne spustená ($procNames).\`n\`nAby sa predišlo chybe uzamknutých súborov, je potrebné hru pred inštaláciou ukončiť.\`n\`nChcete hru teraz automaticky ukončiť a pokračovať?", "Hra je spustená", 4, 48)
+            if ($closeChoice -eq 6) {
+                foreach ($rp in $runningGameProcs) {
+                    try { Stop-Process -Id $rp.Id -Force -ErrorAction SilentlyContinue } catch { }
+                }
+                Start-Sleep -Milliseconds 1200
+            } else {
+                return
+            }
+        }
         
         $UninstallButton.Opacity = 0.5
         $UninstallButton.IsHitTestVisible = $false
@@ -2752,6 +2822,13 @@ if %ERRORLEVEL% neq 0 (
     );
     if (!gameName || !author || !translationVersion || !gameVersion || !translationLink || !hasValidPathConfig || translationFiles.length === 0) {
       setShowValidationErrors(true);
+      if (!gameName || !author || !translationVersion || !gameVersion || !translationLink) {
+        setActiveSidebarTab('project');
+      } else if (!hasValidPathConfig) {
+        setActiveSidebarTab('platforms');
+      } else if (translationFiles.length === 0) {
+        setActiveSidebarTab('files');
+      }
       if (!isCoreInfoExpanded) setIsCoreInfoExpanded(true);
       if (!isMultimediaExpanded) setIsMultimediaExpanded(true);
       alert(t.alertMissingFields);
@@ -3236,1076 +3313,1204 @@ if %ERRORLEVEL% neq 0 (
 
       <main className="flex-1 overflow-y-auto lg:overflow-hidden flex flex-col lg:grid lg:grid-cols-[380px_1fr] xl:grid-cols-[400px_1fr]">
         
-        {/* LEFT: Controls Panel */}
+        {/* LEFT: Tabbed Studio Controls Panel */}
         <aside className="border-b lg:border-b-0 lg:border-r border-[#2C3827]/40 flex flex-col bg-[#0A0E0A] z-10 lg:overflow-hidden min-h-[600px] lg:min-h-0">
-          <div className="flex-1 overflow-y-auto px-4 py-4 lg:px-5 lg:py-5 flex flex-col gap-4 custom-scrollbar">
-            <section className="bg-[#10160F] border border-[#273522] hover:border-[#384931] transition-colors rounded-lg shrink-0 shadow-sm overflow-hidden">
-              <button 
-                onClick={() => setIsCoreInfoExpanded(!isCoreInfoExpanded)}
-                className="w-full px-4 py-3 flex items-center justify-between text-[11px] font-bold text-[#A4B599] hover:text-[#F5F7F2] hover:bg-[#1C261A]/40 uppercase tracking-wider transition-colors cursor-pointer"
-              >
-                <span>{t.coreInfoSection}</span>
-                <motion.div
-                  animate={{ rotate: isCoreInfoExpanded ? 180 : 0 }}
-                  transition={{ duration: 0.2, ease: "easeInOut" }}
-                >
-                  <ChevronDown size={14} />
-                </motion.div>
-              </button>
-              <AnimatePresence initial={false}>
-                {isCoreInfoExpanded && (
-                  <motion.div
-                    initial={{ height: 0, opacity: 0 }}
-                    animate={{ height: "auto", opacity: 1 }}
-                    exit={{ height: 0, opacity: 0 }}
-                    transition={{ duration: 0.3, ease: "easeInOut" }}
-                    className="overflow-hidden"
-                  >
-                    <div className="px-4 pb-4 pt-1 space-y-3.5 border-t border-[#232F1E]/80">
-              <div className="space-y-1.5">
-                <label className="block text-[10px] font-medium tracking-wide uppercase text-[#8FA185] ml-0.5 flex justify-between items-center" title={t.gameNameTooltip}>
-                  <span>{t.gameNameInput}</span>
-                  {isDuplicateName && (
-                    <span className="text-amber-400 font-semibold tracking-normal text-[9px] animate-pulse">
-                      ⚠️ {(t as any).duplicateWarning}
-                    </span>
-                  )}
-                </label>
-                <input 
-                  type="text" 
-                  value={gameName}
-                  onChange={(e) => { setGameName(e.target.value); if(showValidationErrors) setShowValidationErrors(false); }}
-                  className={`w-full bg-[#0D120C] border ${isDuplicateName ? 'border-amber-500/60' : showValidationErrors && !gameName ? 'border-red-500 bg-red-500/10' : 'border-[#273522] focus:border-[#6C855E] focus:ring-1 focus:ring-[#6C855E]/30'} text-[#F5F7F2] rounded-md px-3 py-2 text-xs focus:outline-none transition-all`}
-                />
-              </div>
-              
-              <div className="grid grid-cols-2 gap-3">
-                <div className="space-y-1.5">
-                  <label className="block text-[10px] font-medium tracking-wide uppercase text-[#8FA185] ml-0.5" title={t.authorTooltip}>{t.authorInput}</label>
-                  <input 
-                    type="text" 
-                    value={author}
-                    onChange={(e) => { setAuthor(e.target.value); if(showValidationErrors) setShowValidationErrors(false); }}
-                    className={`w-full bg-[#0D120C] border ${showValidationErrors && !author ? 'border-red-500 bg-red-500/10' : 'border-[#273522] focus:border-[#6C855E] focus:ring-1 focus:ring-[#6C855E]/30'} text-[#F5F7F2] rounded-md px-3 py-2 text-xs focus:outline-none transition-all`}
-                  />
-                </div>
+          {/* Always-mounted hidden file inputs so refs work from any tab */}
+          <input type="file" accept="image/png, image/jpeg" className="hidden" ref={bannerInputRef} onChange={handleBannerChange} />
+          <input type="file" accept="image/png, image/jpeg" className="hidden" ref={qrInputRef} onChange={handleQrChange} />
+          <input type="file" multiple className="hidden" ref={filesInputRef} onChange={handleFilesChange} />
+          <input type="file" webkitdirectory="" multiple className="hidden" ref={folderInputRef} onChange={handleFolderChange} />
+          <input type="file" multiple className="hidden" ref={postToolFilesInputRef} onChange={handlePostToolFilesChange} />
+          <input type="file" webkitdirectory="" multiple className="hidden" ref={postToolFolderInputRef} onChange={handlePostToolFolderChange} />
 
-                <div className="space-y-1.5">
-                  <label className="block text-[10px] font-medium tracking-wide uppercase text-[#8FA185] ml-0.5" title={t.authorLinkTooltip}>{t.authorLinkInput}</label>
-                  <input 
-                    type="text" 
-                    value={authorLink}
-                    onChange={(e) => setAuthorLink(e.target.value)}
-                    className="w-full bg-[#0D120C] border border-[#273522] focus:border-[#6C855E] focus:ring-1 focus:ring-[#6C855E]/30 text-[#F5F7F2] rounded-md px-3 py-2 text-xs focus:outline-none transition-all"
-                  />
-                </div>
-              </div>
-              
-              <div className="grid grid-cols-2 gap-3">
-                <div className="space-y-1.5">
-                  <label className="block text-[10px] font-medium tracking-wide uppercase text-[#8FA185] ml-0.5" title={t.transVersionTooltip}>{t.transVersionInput}</label>
-                  <input 
-                    type="text" 
-                    value={translationVersion}
-                    onChange={(e) => { setTranslationVersion(e.target.value); if(showValidationErrors) setShowValidationErrors(false); }}
-                    className={`w-full bg-[#0D120C] border ${showValidationErrors && !translationVersion ? 'border-red-500 bg-red-500/10' : 'border-[#273522] focus:border-[#6C855E] focus:ring-1 focus:ring-[#6C855E]/30'} text-[#F5F7F2] rounded-md px-3 py-2 text-xs focus:outline-none transition-all`}
-                  />
-                </div>
-                
-                <div className="space-y-1.5">
-                  <label className="block text-[10px] font-medium tracking-wide uppercase text-[#8FA185] ml-0.5" title={t.gameVersionTooltip}>{t.gameVersionInput}</label>
-                  <input 
-                    type="text" 
-                    value={gameVersion}
-                    onChange={(e) => { setGameVersion(e.target.value); if(showValidationErrors) setShowValidationErrors(false); }}
-                    className={`w-full bg-[#0D120C] border ${showValidationErrors && !gameVersion ? 'border-red-500 bg-red-500/10' : 'border-[#273522] focus:border-[#6C855E] focus:ring-1 focus:ring-[#6C855E]/30'} text-[#F5F7F2] rounded-md px-3 py-2 text-xs focus:outline-none transition-all`}
-                  />
-                </div>
-              </div>
-
-              <div className="space-y-1.5">
-                <label className="block text-[10px] font-medium tracking-wide uppercase text-[#8FA185] ml-0.5" title={t.transLinkTooltip}>{t.transLinkInput}</label>
-                <input 
-                  type="text" 
-                  value={translationLink}
-                  onChange={(e) => { setTranslationLink(e.target.value); if(showValidationErrors) setShowValidationErrors(false); }}
-                  className={`w-full bg-[#131A11] border ${showValidationErrors && !translationLink ? 'border-red-500 bg-red-500/5' : 'border-[#3E4B37]'} text-[#F5F7F2] rounded-[4px] px-2 py-1.5 text-xs focus:outline-none focus:border-[#919B82] transition-colors`}
-                />
-              </div>
-
-              <div className="space-y-1">
-                <label className="block text-[9px] uppercase text-[#919B82] ml-1" title={t.supportTextTooltip}>{t.supportTextInput}</label>
-                <input 
-                  type="text" 
-                  value={supportText}
-                  onChange={(e) => setSupportText(e.target.value)}
-                  placeholder={t.supportTextInput}
-                  className="w-full bg-[#131A11] border border-[#3E4B37] text-[#F5F7F2] rounded-[4px] px-2 py-1.5 text-xs focus:outline-none focus:border-[#919B82] transition-colors"
-                />
-              </div>
-
-              <div className="space-y-1">
-                <label className="block text-[9px] uppercase text-[#919B82] ml-1" title={t.changelogTooltip}>{t.changelogInput}</label>
-                <textarea 
-                  value={changelog}
-                  onChange={(e) => setChangelog(e.target.value)}
-                  placeholder={t.changelogPlaceholder}
-                  className="w-full bg-[#131A11] border border-[#3E4B37] text-[#F5F7F2] rounded-[4px] px-2 py-1.5 text-xs focus:outline-none focus:border-[#919B82] transition-colors resize-y min-h-[60px]"
-                />
-              </div>
-
-              <div className="space-y-1 mb-3">
-                <label className="block text-[9px] uppercase text-[#919B82] ml-1" title={(t as any).presetTooltip || ''}>{(t as any).presetInput}</label>
-                <select
-                  value={
-                    (textColorMain.toUpperCase() === '#FFFFFF' && textColorSecondary.toUpperCase() === '#A0A0A0' && colorBg.toUpperCase() === '#141414' && colorSurface.toUpperCase() === '#222222' && colorAccent.toUpperCase() === '#333333') ? 'dark' :
-                    (textColorMain.toUpperCase() === '#111111' && textColorSecondary.toUpperCase() === '#555555' && colorBg.toUpperCase() === '#F5F5F5' && colorSurface.toUpperCase() === '#E0E0E0' && colorAccent.toUpperCase() === '#CCCCCC') ? 'light' :
-                    (textColorMain.toUpperCase() === '#FCEE0A' && textColorSecondary.toUpperCase() === '#00FFFF' && colorBg.toUpperCase() === '#101020' && colorSurface.toUpperCase() === '#202040' && colorAccent.toUpperCase() === '#FF003C') ? 'cyberpunk' :
-                    (textColorMain.toUpperCase() === '#F5F7F2' && textColorSecondary.toUpperCase() === '#919B82' && colorBg.toUpperCase() === '#111111' && colorSurface.toUpperCase() === '#222222' && colorAccent.toUpperCase() === '#3E4B37') ? 'forest' : 'custom'
-                  }
-                  onChange={(e) => {
-                    const p = e.target.value;
-                    const r = (mc: string, sc: string, bg: string, sf: string, ac: string) => {
-                      setTextColorMain(mc); setTextColorSecondary(sc); setColorBg(bg); setColorSurface(sf); setColorAccent(ac);
-                      setColorTextTitle(mc); setColorTextLink(sc); setColorTextStatus(sc); setColorTextButton(mc); setColorTextButtonPrimary(mc); setColorTextBadge(mc);
-                    };
-                    if (p === 'dark') { r('#FFFFFF', '#A0A0A0', '#141414', '#222222', '#333333'); }
-                    else if (p === 'light') { r('#111111', '#555555', '#F5F5F5', '#E0E0E0', '#CCCCCC'); }
-                    else if (p === 'cyberpunk') { r('#FCEE0A', '#00FFFF', '#101020', '#202040', '#FF003C'); }
-                    else if (p === 'forest') { r('#F5F7F2', '#919B82', '#111111', '#222222', '#3E4B37'); }
-                  }}
-                  className="w-full bg-[#131A11] border border-[#3E4B37] text-[#F5F7F2] rounded-[4px] px-2 py-1.5 text-[11px] focus:outline-none focus:border-[#919B82] transition-colors"
-                >
-                  <option value="custom">-- {(t as any).presetCustom} --</option>
-                  <option value="forest">{(t as any).presetForest} (#F5F7F2 / #919B82)</option>
-                  <option value="dark">{(t as any).presetDark} (#FFFFFF / #A0A0A0)</option>
-                  <option value="light">{(t as any).presetLight} (#111111 / #555555)</option>
-                  <option value="cyberpunk">{(t as any).presetCyberpunk} (#FCEE0A / #00FFFF)</option>
-                </select>
-              </div>
-
-              <div className="grid grid-cols-2 gap-3 mb-2">
-                <div className="space-y-1">
-                  <div className="flex items-center justify-between px-1">
-                    <label className="block text-[9px] uppercase text-[#919B82]" title={t.textColorMainTooltip}>{t.textColorMainInput}</label>
-                    <span 
-                      className={`text-[9px] scale-[0.9] px-1 rounded font-bold border transition-colors cursor-help ${
-                        contrastRatioMain < 4.5 
-                          ? 'bg-amber-950/40 text-amber-500 border-amber-900/40 animate-pulse' 
-                          : 'bg-emerald-950/40 text-emerald-400 border-emerald-900/40'
-                      }`} 
-                      title={
-                        contrastRatioMain < 4.5 
-                          ? (t as any).contrastWarningText.replace('{ratio}', contrastRatioMain.toString()) 
-                          : `${(t as any).contrastLabel}: ${contrastRatioMain}:1`
-                      }
-                    >
-                      {contrastRatioMain < 4.5 ? '⚠️ ' : ''}{contrastRatioMain}:1
-                    </span>
-                  </div>
-                  <div className="flex bg-[#131A11] border border-[#3E4B37] rounded-[4px] p-1 gap-2 items-center">
-                    <input
-                      type="color"
-                      value={textColorMain}
-                      onChange={(e) => setTextColorMain(e.target.value)}
-                      className="w-6 h-6 rounded shrink-0 bg-transparent cursor-pointer border-none p-0"
-                    />
-                    <input
-                      type="text"
-                      value={textColorMain}
-                      onChange={(e) => setTextColorMain(e.target.value.toUpperCase())}
-                      className="w-full bg-transparent text-[#F5F7F2] text-xs focus:outline-none uppercase font-mono"
-                      maxLength={7}
-                    />
-                  </div>
-                </div>
-
-                <div className="space-y-1">
-                  <div className="flex items-center justify-between px-1">
-                    <label className="block text-[9px] uppercase text-[#919B82]" title={t.textColorSecTooltip}>{t.textColorSecInput}</label>
-                    <span 
-                      className={`text-[9px] scale-[0.9] px-1 rounded font-bold border transition-colors cursor-help ${
-                        contrastRatioSec < 4.5 
-                          ? 'bg-amber-950/40 text-amber-500 border-amber-900/40 animate-pulse' 
-                          : 'bg-emerald-950/40 text-emerald-400 border-emerald-900/40'
-                      }`} 
-                      title={
-                        contrastRatioSec < 4.5 
-                          ? (t as any).contrastWarningText.replace('{ratio}', contrastRatioSec.toString()) 
-                          : `${(t as any).contrastLabel}: ${contrastRatioSec}:1`
-                      }
-                    >
-                      {contrastRatioSec < 4.5 ? '⚠️ ' : ''}{contrastRatioSec}:1
-                    </span>
-                  </div>
-                  <div className="flex bg-[#131A11] border border-[#3E4B37] rounded-[4px] p-1 gap-2 items-center">
-                    <input
-                      type="color"
-                      value={textColorSecondary}
-                      onChange={(e) => setTextColorSecondary(e.target.value)}
-                      className="w-6 h-6 rounded shrink-0 bg-transparent cursor-pointer border-none p-0"
-                    />
-                    <input
-                      type="text"
-                      value={textColorSecondary}
-                      onChange={(e) => setTextColorSecondary(e.target.value.toUpperCase())}
-                      className="w-full bg-transparent text-[#F5F7F2] text-xs focus:outline-none uppercase font-mono"
-                      maxLength={7}
-                    />
-                  </div>
-                </div>
-              </div>
-              
-              <div className="mt-1 mb-4">
-                <button 
-                  onClick={() => setShowAdvancedColors(!showAdvancedColors)}
-                  className="flex items-center justify-between w-full p-2 bg-[#172015] border border-[#3E4B37] rounded-[4px] text-[10px] uppercase font-bold tracking-wider text-[#919B82] hover:bg-[#1C271A] hover:text-[#F5F7F2] transition-colors"
-                >
-                  <span>{(t as any).advancedSettingsTitle}</span>
-                  <span className="text-xs transition-transform" style={{ transform: showAdvancedColors ? 'rotate(180deg)' : 'rotate(0)' }}>
-                    ▼
-                  </span>
-                </button>
-                
-                <AnimatePresence>
-                  {showAdvancedColors && (
-                    <motion.div
-                      initial={{ height: 0, opacity: 0 }}
-                      animate={{ height: "auto", opacity: 1 }}
-                      exit={{ height: 0, opacity: 0 }}
-                      className="overflow-hidden"
-                    >
-                      <div className="pt-3 pb-1 px-1 grid grid-cols-2 gap-3 border-l-2 border-r-2 border-b-2 border-[#3E4B37] bg-[#10160F] rounded-b-[4px]">
-                        
-                        {[
-                          { l: (t as any).colorBgInput, v: colorBg, s: setColorBg },
-                          { l: (t as any).colorSurfaceInput, v: colorSurface, s: setColorSurface },
-                          { l: (t as any).colorAccentInput, v: colorAccent, s: setColorAccent },
-                          { l: (t as any).colorTextTitleInput, v: colorTextTitle, s: setColorTextTitle },
-                          { l: (t as any).colorTextLinkInput, v: colorTextLink, s: setColorTextLink },
-                          { l: (t as any).colorTextStatusInput, v: colorTextStatus, s: setColorTextStatus },
-                          { l: (t as any).colorTextButtonInput, v: colorTextButton, s: setColorTextButton },
-                          { l: (t as any).colorTextButtonPrimaryInput, v: colorTextButtonPrimary, s: setColorTextButtonPrimary },
-                          { l: (t as any).colorTextBadgeInput, v: colorTextBadge, s: setColorTextBadge }
-                        ].map((c) => (
-                          <div className="space-y-1 col-span-2 sm:col-span-1" key={c.l}>
-                            <label className="block text-[9px] uppercase text-[#919B82] ml-1">{c.l}</label>
-                            <div className="flex bg-[#131A11] border border-[#3E4B37] rounded-[4px] p-1 gap-2 items-center">
-                              <input
-                                type="color"
-                                value={c.v}
-                                onChange={(e) => c.s(e.target.value)}
-                                className="w-6 h-6 rounded shrink-0 bg-transparent cursor-pointer border-none p-0"
-                              />
-                              <input
-                                type="text"
-                                value={c.v}
-                                onChange={(e) => c.s(e.target.value.toUpperCase())}
-                                className="w-full bg-transparent text-[#F5F7F2] text-xs focus:outline-none uppercase font-mono"
-                                maxLength={7}
-                              />
-                            </div>
-                          </div>
-                        ))}
-
-                        <div className="space-y-1 col-span-2 mt-2 pt-2 border-t border-[#3E4B37]/50">
-                          <button
-                            onClick={generateRandomScheme}
-                            className="w-full py-1.5 bg-[#3E4B37]/30 hover:bg-[#3E4B37]/60 text-[#F5F7F2] text-xs font-bold rounded-[4px] transition-colors border border-[#3E4B37]"
-                          >
-                            {(t as any).randomSchemeButton || 'Generovať náhodnú schému'}
-                          </button>
-                        </div>
-
-                        <div className="space-y-1 col-span-2 mt-2 pt-2 border-t border-[#3E4B37]/50">
-                          <div className="flex gap-2">
-                            <input
-                              type="text"
-                              value={newSchemeName}
-                              onChange={(e) => setNewSchemeName(e.target.value)}
-                              placeholder={(t as any).saveSchemePlaceholder}
-                              className="flex-1 bg-[#131A11] border border-[#3E4B37] text-[#F5F7F2] rounded-[4px] px-2 py-1 text-xs focus:outline-none focus:border-[#919B82] transition-colors"
-                            />
-                            <button
-                              onClick={saveCurrentScheme}
-                              disabled={!newSchemeName.trim()}
-                              className="px-3 py-1 bg-[#3E4B37] hover:bg-[#4C5B43] disabled:opacity-50 disabled:cursor-not-allowed text-[#F5F7F2] text-xs font-bold rounded-[4px] transition-colors"
-                            >
-                              {(t as any).saveSchemeButton}
-                            </button>
-                          </div>
-                        </div>
-
-                        {savedSchemes.length > 0 && (
-                          <div className="space-y-2 col-span-2 mt-1 pt-2 border-t border-[#3E4B37]/50">
-                            <label className="block text-[9px] uppercase text-[#919B82] ml-1">{(t as any).savedSchemesTitle}</label>
-                            <div className="grid grid-cols-1 gap-2 max-h-[120px] overflow-y-auto custom-scrollbar pr-1">
-                              {savedSchemes.map(scheme => (
-                                <div key={scheme.id} className="flex items-center justify-between bg-[#131A11] border border-[#3E4B37] rounded-[4px] p-1.5 hover:bg-[#1A2416] transition-colors">
-                                  <button
-                                    onClick={() => applyScheme(scheme)}
-                                    className="flex-1 flex items-center gap-2 text-left text-[#F5F7F2] text-xs px-1 cursor-pointer hover:text-[#A8C789] transition-colors"
-                                  >
-                                    <div className="flex items-center gap-0.5" title="Text / Sec / Bg / Surf / Accent">
-                                      <div className="w-3 h-3 rounded-sm border border-black/50" style={{ backgroundColor: scheme.textColorMain }} />
-                                      <div className="w-3 h-3 rounded-sm border border-black/50" style={{ backgroundColor: scheme.textColorSecondary }} />
-                                      <div className="w-3 h-3 rounded-sm border border-white/20" style={{ backgroundColor: scheme.colorBg }} />
-                                      <div className="w-3 h-3 rounded-sm border border-white/20" style={{ backgroundColor: scheme.colorSurface }} />
-                                      <div className="w-3 h-3 rounded-sm border border-white/20" style={{ backgroundColor: scheme.colorAccent }} />
-                                    </div>
-                                    <span className="truncate max-w-[120px] font-medium">{scheme.name}</span>
-                                  </button>
-                                  <button
-                                    onClick={(e) => deleteScheme(scheme.id, e)}
-                                    title={(t as any).deleteSchemeTitle}
-                                    className="w-5 h-5 flex items-center justify-center text-[#919B82] hover:text-[#ef4444] hover:bg-[#ef4444]/10 rounded-sm transition-colors shrink-0"
-                                  >
-                                    ✕
-                                  </button>
-                                </div>
-                              ))}
-                            </div>
-                          </div>
-                        )}
-
-                      </div>
-                    </motion.div>
-                  )}
-                </AnimatePresence>
-              </div>
-
-              <div className="space-y-1.5">
-                <label className="block text-[10px] font-medium tracking-wide uppercase text-[#8FA185] ml-0.5" title={t.validationPathTooltip}>{t.validationPathInput}</label>
-                <input 
-                  type="text" 
-                  value={validationPath}
-                  onChange={(e) => { setValidationPath(e.target.value); if(showValidationErrors) setShowValidationErrors(false); }}
-                  placeholder="napr. Crimson Desert"
-                  className={`w-full bg-[#0D120C] border ${showValidationErrors && !validationPath ? 'border-red-500 bg-red-500/10' : 'border-[#273522] focus:border-[#6C855E] focus:ring-1 focus:ring-[#6C855E]/30'} text-[#F5F7F2] rounded-md px-3 py-2 text-xs focus:outline-none transition-all font-mono`}
-                />
-              </div>
-
-              <div className="space-y-1.5">
-                <div className="flex items-center justify-between">
-                  <label className="block text-[10px] font-medium tracking-wide uppercase text-[#8FA185] ml-0.5">
-                    Platforma (Pre automatické vyhľadanie – multi-výber)
-                  </label>
+          {/* Sticky 4-Tab Studio Navigation */}
+          <div className="px-3 pt-3 pb-2 border-b border-[#232F1E] bg-[#0D120C] shrink-0">
+            <div className="grid grid-cols-4 gap-1 p-1 bg-[#080B07] border border-[#232F1E] rounded-lg">
+              {[
+                {
+                  id: 'project' as const,
+                  label: 'Projekt',
+                  icon: FileText,
+                  hasError: showValidationErrors && (!gameName || !author || !translationVersion || !gameVersion || !translationLink),
+                  badge: null as string | null,
+                },
+                {
+                  id: 'visual' as const,
+                  label: 'Vzhľad',
+                  icon: Palette,
+                  hasError: false,
+                  badge: bannerPreview ? '✓' : null,
+                },
+                {
+                  id: 'platforms' as const,
+                  label: 'Platformy',
+                  icon: Gamepad2,
+                  hasError: showValidationErrors && !(validationPath.trim() || selectedPlatforms.some(p => (platformPaths[p] || '').trim())),
+                  badge: selectedPlatforms.length > 0 ? String(selectedPlatforms.length) : null,
+                },
+                {
+                  id: 'files' as const,
+                  label: 'Súbory',
+                  icon: FolderOpen,
+                  hasError: showValidationErrors && translationFiles.length === 0,
+                  badge: translationFiles.length > 0 ? String(translationFiles.length) : null,
+                },
+              ].map((tab) => {
+                const Icon = tab.icon;
+                const active = activeSidebarTab === tab.id;
+                return (
                   <button
+                    key={tab.id}
                     type="button"
-                    onClick={selectAllPrimaryPlatforms}
-                    className="text-[9px] font-bold uppercase tracking-wider px-2 py-0.5 rounded bg-[#273522]/70 hover:bg-[#3E4B37] text-[#B8CCAB] border border-[#3E4B37] transition-colors cursor-pointer"
-                    title="Rýchlo označiť Steam + Xbox + Ubisoft"
+                    onClick={() => setActiveSidebarTab(tab.id)}
+                    className={`relative flex flex-col items-center justify-center gap-1 py-2 px-1 rounded-md text-[10px] font-bold uppercase tracking-wider transition-all cursor-pointer ${
+                      active
+                        ? 'bg-[#283622] text-[#F5F7F2] border border-[#4E6245] shadow-sm'
+                        : 'text-[#7F9275] hover:text-[#D5E1CE] hover:bg-[#141C12] border border-transparent'
+                    }`}
                   >
-                    + Multi (Steam + Xbox + Ubisoft)
+                    <div className="relative flex items-center justify-center">
+                      <Icon size={14} className={active ? 'text-[#B8D4A8]' : 'text-[#74876B]'} />
+                      {tab.hasError && (
+                        <span className="absolute -top-1 -right-2 w-2 h-2 rounded-full bg-red-500 animate-pulse" />
+                      )}
+                      {!tab.hasError && tab.badge && (
+                        <span className="absolute -top-1.5 -right-3.5 min-w-[14px] h-[14px] px-1 rounded-full bg-[#3E4B37] text-[#F5F7F2] text-[8px] font-mono flex items-center justify-center">
+                          {tab.badge}
+                        </span>
+                      )}
+                    </div>
+                    <span className="truncate max-w-full">{tab.label}</span>
                   </button>
-                </div>
-                <div className="grid grid-cols-2 sm:grid-cols-4 gap-1 p-1 bg-[#0D120C] border border-[#273522] rounded-lg text-[10px] text-[#F5F7F2]">
-                  <button 
-                    type="button"
-                    className={`py-1.5 px-2 rounded font-semibold transition-all cursor-pointer ${selectedPlatforms.length === 0 ? 'bg-[#3E4B37] text-white shadow-sm' : 'text-[#8FA185] hover:bg-[#1A2417] hover:text-[#F5F7F2]'}`}
-                    onClick={clearAllPlatforms}
-                  >
-                    Žiadna
-                  </button>
-                  <button 
-                    type="button"
-                    className={`py-1.5 px-2 rounded font-semibold transition-all cursor-pointer flex items-center justify-center gap-1 ${selectedPlatforms.includes('steam') ? 'bg-[#1A2B3C] text-[#66C0F4] border border-[#2A475E] shadow-sm' : 'text-[#8FA185] hover:bg-[#1A2B3C]/40 hover:text-white'}`}
-                    onClick={() => togglePlatform('steam')}
-                  >
-                    {selectedPlatforms.includes('steam') && <span>✓</span>}
-                    <span>Steam</span>
-                  </button>
-                  <button 
-                    type="button"
-                    className={`py-1.5 px-2 rounded font-semibold transition-all cursor-pointer flex items-center justify-center gap-1 ${selectedPlatforms.includes('xbox') ? 'bg-[#107C10] text-white border border-[#1E9E1E] shadow-sm' : 'text-[#8FA185] hover:bg-[#107C10]/40 hover:text-white'}`}
-                    onClick={() => togglePlatform('xbox')}
-                  >
-                    {selectedPlatforms.includes('xbox') && <span>✓</span>}
-                    <span>Xbox</span>
-                  </button>
-                  <button 
-                    type="button"
-                    className={`py-1.5 px-2 rounded font-semibold transition-all cursor-pointer flex items-center justify-center gap-1 ${selectedPlatforms.includes('ubisoft') ? 'bg-[#0070ff] text-white border border-[#338dff] shadow-sm' : 'text-[#8FA185] hover:bg-[#0070ff]/40 hover:text-white'}`}
-                    onClick={() => togglePlatform('ubisoft')}
-                  >
-                    {selectedPlatforms.includes('ubisoft') && <span>✓</span>}
-                    <span>Ubisoft</span>
-                  </button>
-                  <button 
-                    type="button"
-                    className={`py-1.5 px-2 rounded font-semibold transition-all cursor-pointer flex items-center justify-center gap-1 ${selectedPlatforms.includes('epic') ? 'bg-[#262626] text-white border border-[#525252] shadow-sm' : 'text-[#8FA185] hover:bg-[#262626]/60 hover:text-white'}`}
-                    onClick={() => togglePlatform('epic')}
-                  >
-                    {selectedPlatforms.includes('epic') && <span>✓</span>}
-                    <span>Epic</span>
-                  </button>
-                  <button 
-                    type="button"
-                    className={`py-1.5 px-2 rounded font-semibold transition-all cursor-pointer flex items-center justify-center gap-1 ${selectedPlatforms.includes('gog') ? 'bg-[#5c2f82] text-white border border-[#743b9c] shadow-sm' : 'text-[#8FA185] hover:bg-[#5c2f82]/40 hover:text-white'}`}
-                    onClick={() => togglePlatform('gog')}
-                  >
-                    {selectedPlatforms.includes('gog') && <span>✓</span>}
-                    <span>GOG</span>
-                  </button>
-                  <button 
-                    type="button"
-                    className={`py-1.5 px-2 rounded font-semibold transition-all cursor-pointer flex items-center justify-center gap-1 ${selectedPlatforms.includes('ea') ? 'bg-[#ff4747] text-white border border-[#ff6b6b] shadow-sm' : 'text-[#8FA185] hover:bg-[#ff4747]/40 hover:text-white'}`}
-                    onClick={() => togglePlatform('ea')}
-                  >
-                    {selectedPlatforms.includes('ea') && <span>✓</span>}
-                    <span>EA</span>
-                  </button>
-                </div>
-                {selectedPlatforms.length > 1 && (
-                  <p className="text-[9px] text-[#8FA185] ml-1">
-                    Priorita automatického vyhľadávania: <span className="text-[#F5F7F2] font-semibold">{(['steam', 'xbox', 'ubisoft', 'epic', 'gog', 'ea'] as PlatformType[]).filter(p => selectedPlatforms.includes(p)).map(p => p.toUpperCase()).join(' → ')}</span>
-                  </p>
-                )}
-              </div>
+                );
+              })}
+            </div>
+          </div>
 
-              {selectedPlatforms.length > 0 && (
-                <div className="space-y-2.5 mt-2">
-                  {(['steam', 'xbox', 'ubisoft', 'epic', 'gog', 'ea'] as PlatformType[])
-                    .filter(p => selectedPlatforms.includes(p))
-                    .map(platformKey => {
-                      const meta: Record<PlatformType, { title: string; badgeClass: string; placeholder: string; hint: string }> = {
-                        steam: {
-                          title: 'STEAM – Nastavenie vyhľadávania a cieľovej cesty',
-                          badgeClass: 'border-[#2A475E] bg-[#1A2B3C]/30 text-[#66C0F4]',
-                          placeholder: "napr. \\SteamLibrary\\steamapps\\common\\No Man's Sky",
-                          hint: "Ak sa nájde cesta pre Steam, obsah balíčka sa nakopíruje priamo do koncovej zložky (napr. \\No Man's Sky)."
-                        },
-                        xbox: {
-                          title: 'XBOX / PC GAME PASS – Kontrolná a cieľová cesta',
-                          badgeClass: 'border-[#107C10]/60 bg-[#107C10]/15 text-[#7CE87C]',
-                          placeholder: "napr. \\XboxGames\\No Man's Sky\\Content",
-                          hint: "Ak sa nájde hra pre Xbox, obsah balíčka sa nakopíruje priamo do zadanej koncovej zložky (napr. \\Content)."
-                        },
-                        ubisoft: {
-                          title: 'UBISOFT CONNECT – Kontrolná a cieľová cesta',
-                          badgeClass: 'border-[#0070ff]/60 bg-[#0070ff]/15 text-[#7ab5ff]',
-                          placeholder: "napr. \\Ubisoft Game Launcher\\games\\No Man's Sky",
-                          hint: "Obsah balíčka sa pri nájdení Ubisoft verzie nakopíruje do koncovej zložky tejto cesty."
-                        },
-                        epic: {
-                          title: 'EPIC GAMES – Kontrolná a cieľová cesta',
-                          badgeClass: 'border-[#525252] bg-[#262626]/40 text-[#E0E0E0]',
-                          placeholder: "napr. \\Epic Games\\NoMansSky",
-                          hint: "Obsah balíčka sa pri nájdení Epic verzie nakopíruje do koncovej zložky tejto cesty."
-                        },
-                        gog: {
-                          title: 'GOG GALAXY – Kontrolná a cieľová cesta',
-                          badgeClass: 'border-[#743b9c] bg-[#5c2f82]/25 text-[#d7b8f3]',
-                          placeholder: "napr. \\GOG Galaxy\\Games\\No Man's Sky",
-                          hint: "Obsah balíčka sa pri nájdení GOG verzie nakopíruje do koncovej zložky tejto cesty."
-                        },
-                        ea: {
-                          title: 'EA APP – Kontrolná a cieľová cesta',
-                          badgeClass: 'border-[#ff6b6b]/60 bg-[#ff4747]/15 text-[#ff9e9e]',
-                          placeholder: "napr. \\EA Games\\No Man's Sky",
-                          hint: "Obsah balíčka sa pri nájdení EA verzie nakopíruje do koncovej zložky tejto cesty."
-                        }
-                      };
-                      const cfg = meta[platformKey];
-                      return (
-                        <div key={platformKey} className={`p-2.5 rounded-md border ${cfg.badgeClass} space-y-2`}>
-                          <div className="text-[9px] font-bold uppercase tracking-wider flex items-center justify-between">
-                            <span>{cfg.title}</span>
-                          </div>
-                          {platformKey === 'steam' && (
-                            <div className="space-y-1">
-                              <label className="block text-[9px] uppercase text-[#919B82] ml-0.5" title={t.steamAppIdTooltip}>
-                                {t.steamAppIdInput}
-                              </label>
-                              <input 
-                                type="text" 
-                                value={steamAppId}
-                                onChange={(e) => setSteamAppId(e.target.value)}
-                                placeholder="napr. 275850 (voliteľné)"
-                                className="w-full bg-[#0D120C] border border-[#273522] text-[#F5F7F2] rounded-[4px] px-2 py-1.5 text-xs focus:outline-none focus:border-[#66C0F4] transition-colors font-mono"
-                              />
-                            </div>
-                          )}
-                          <div className="space-y-1">
-                            <label className="block text-[9px] uppercase text-[#919B82] ml-0.5">
-                              Kontrolná a cieľová cesta ({platformKey.toUpperCase()})
-                            </label>
-                            <input 
-                              type="text" 
-                              value={platformPaths[platformKey] || ''}
-                              onChange={(e) => updatePlatformPath(platformKey, e.target.value)}
-                              placeholder={cfg.placeholder}
-                              className="w-full bg-[#0D120C] border border-[#273522] text-[#F5F7F2] rounded-[4px] px-2 py-1.5 text-xs focus:outline-none focus:border-[#919B82] transition-colors font-mono"
-                            />
-                            <p className="text-[9px] text-[#919B82] leading-tight">
-                              {cfg.hint} {!(platformPaths[platformKey] || '').trim() && `(Ak necháte prázdne, použije sa hlavná Overovacia Cesta: ${validationPath || '...'})`}
-                            </p>
-                          </div>
-                        </div>
-                      );
-                    })}
-                </div>
-              )}
+          {/* Active Tab Content */}
+          <div className="flex-1 overflow-y-auto px-4 py-4 lg:px-5 lg:py-4 flex flex-col gap-4 custom-scrollbar">
 
-              <div className="mt-2 p-2 border border-[#3E4B37] rounded bg-[#1A2318]">
-                <div className="flex items-center gap-2">
-                  <input 
-                    type="checkbox" 
-                    id="noobToolCheck"
-                    checked={useNoobTool} 
-                    onChange={(e) => setUseNoobTool(e.target.checked)} 
-                    className="accent-[#919B82] cursor-pointer"
-                  />
-                  <label htmlFor="noobToolCheck" className="text-[10px] uppercase text-[#919B82] font-semibold cursor-pointer">Text Tool (Spustiť skript po inštalácii)</label>
-                </div>
-                {useNoobTool && (
-                  <div className="mt-2 space-y-1">
-                    <label className="block text-[9px] uppercase text-[#919B82] ml-1">Spustiteľný súbor alebo Python skript (.exe / .py / .bat / .ps1)</label>
+            {/* TAB 1: PROJEKT */}
+            {activeSidebarTab === 'project' && (
+              <>
+                <section className="bg-[#10160F] border border-[#273522] rounded-lg p-4 space-y-3.5 shrink-0 shadow-sm">
+                  <div className="flex items-center justify-between pb-2 border-b border-[#232F1E]">
+                    <span className="text-[11px] font-bold text-[#A4B599] uppercase tracking-wider">{t.coreInfoSection}</span>
+                    <span className="text-[9px] font-mono text-[#5A6D51]">METADATA</span>
+                  </div>
+
+                  <div className="space-y-1.5">
+                    <label className="block text-[10px] font-medium tracking-wide uppercase text-[#8FA185] ml-0.5 flex justify-between items-center" title={t.gameNameTooltip}>
+                      <span>{t.gameNameInput}</span>
+                      {isDuplicateName && (
+                        <span className="text-amber-400 font-semibold tracking-normal text-[9px] animate-pulse">
+                          ⚠️ {(t as any).duplicateWarning}
+                        </span>
+                      )}
+                    </label>
                     <input 
                       type="text" 
-                      value={noobToolExecutable}
-                      onChange={(e) => setNoobToolExecutable(e.target.value)}
-                      placeholder="napr. build_slovak_fonts.py alebo Slovak\Once_Human_Slovak.exe"
-                      className="w-full bg-[#131A11] border border-[#3E4B37] text-[#F5F7F2] rounded-[4px] px-2 py-1.5 text-xs focus:outline-none focus:border-[#919B82] transition-colors font-mono"
+                      value={gameName}
+                      onChange={(e) => { setGameName(e.target.value); if(showValidationErrors) setShowValidationErrors(false); }}
+                      className={`w-full bg-[#0D120C] border ${isDuplicateName ? 'border-amber-500/60' : showValidationErrors && !gameName ? 'border-red-500 bg-red-500/10' : 'border-[#273522] focus:border-[#6C855E] focus:ring-1 focus:ring-[#6C855E]/30'} text-[#F5F7F2] rounded-md px-3 py-2 text-xs focus:outline-none transition-all`}
                     />
-                    <p className="text-[9px] text-[#919B82] mt-1 leading-tight">
-                      Ak zadáte <span className="text-[#F5F7F2] font-mono">.py</span> skript (napr. <span className="text-[#F5F7F2] font-mono">build_slovak_fonts.py</span>), inštalátor automaticky vyhľadá Python a spustí skript v cieľovom priečinku.
-                    </p>
+                  </div>
+                  
+                  <div className="grid grid-cols-2 gap-3">
+                    <div className="space-y-1.5">
+                      <label className="block text-[10px] font-medium tracking-wide uppercase text-[#8FA185] ml-0.5" title={t.authorTooltip}>{t.authorInput}</label>
+                      <input 
+                        type="text" 
+                        value={author}
+                        onChange={(e) => { setAuthor(e.target.value); if(showValidationErrors) setShowValidationErrors(false); }}
+                        className={`w-full bg-[#0D120C] border ${showValidationErrors && !author ? 'border-red-500 bg-red-500/10' : 'border-[#273522] focus:border-[#6C855E] focus:ring-1 focus:ring-[#6C855E]/30'} text-[#F5F7F2] rounded-md px-3 py-2 text-xs focus:outline-none transition-all`}
+                      />
+                    </div>
+
+                    <div className="space-y-1.5">
+                      <label className="block text-[10px] font-medium tracking-wide uppercase text-[#8FA185] ml-0.5" title={t.authorLinkTooltip}>{t.authorLinkInput}</label>
+                      <input 
+                        type="text" 
+                        value={authorLink}
+                        onChange={(e) => setAuthorLink(e.target.value)}
+                        className="w-full bg-[#0D120C] border border-[#273522] focus:border-[#6C855E] focus:ring-1 focus:ring-[#6C855E]/30 text-[#F5F7F2] rounded-md px-3 py-2 text-xs focus:outline-none transition-all"
+                      />
+                    </div>
+                  </div>
+                  
+                  <div className="grid grid-cols-2 gap-3">
+                    <div className="space-y-1.5">
+                      <label className="block text-[10px] font-medium tracking-wide uppercase text-[#8FA185] ml-0.5" title={t.transVersionTooltip}>{t.transVersionInput}</label>
+                      <input 
+                        type="text" 
+                        value={translationVersion}
+                        onChange={(e) => { setTranslationVersion(e.target.value); if(showValidationErrors) setShowValidationErrors(false); }}
+                        className={`w-full bg-[#0D120C] border ${showValidationErrors && !translationVersion ? 'border-red-500 bg-red-500/10' : 'border-[#273522] focus:border-[#6C855E] focus:ring-1 focus:ring-[#6C855E]/30'} text-[#F5F7F2] rounded-md px-3 py-2 text-xs focus:outline-none transition-all`}
+                      />
+                    </div>
                     
-                    <div className="mt-4 pt-3 border-t border-[#3E4B37]/50 space-y-2">
-                      <div className="flex items-center gap-2">
-                        <input 
-                          type="checkbox" 
-                          id="postToolCheck"
-                          checked={usePostTool} 
-                          onChange={(e) => setUsePostTool(e.target.checked)} 
-                          className="accent-[#919B82] cursor-pointer"
-                        />
-                        <label htmlFor="postToolCheck" className="text-[10px] text-[#919B82] font-semibold cursor-pointer leading-tight">
-                          Po dokončení nástroja nakopírovať ďalšie súbory<br/>(napr. upravené fonty)
-                        </label>
-                      </div>
-                      
-                      {usePostTool && (
-                        <div className="pl-5 space-y-3 mt-2">
+                    <div className="space-y-1.5">
+                      <label className="block text-[10px] font-medium tracking-wide uppercase text-[#8FA185] ml-0.5" title={t.gameVersionTooltip}>{t.gameVersionInput}</label>
+                      <input 
+                        type="text" 
+                        value={gameVersion}
+                        onChange={(e) => { setGameVersion(e.target.value); if(showValidationErrors) setShowValidationErrors(false); }}
+                        className={`w-full bg-[#0D120C] border ${showValidationErrors && !gameVersion ? 'border-red-500 bg-red-500/10' : 'border-[#273522] focus:border-[#6C855E] focus:ring-1 focus:ring-[#6C855E]/30'} text-[#F5F7F2] rounded-md px-3 py-2 text-xs focus:outline-none transition-all`}
+                      />
+                    </div>
+                  </div>
+
+                  <div className="space-y-1.5">
+                    <label className="block text-[10px] font-medium tracking-wide uppercase text-[#8FA185] ml-0.5" title={t.transLinkTooltip}>{t.transLinkInput}</label>
+                    <input 
+                      type="text" 
+                      value={translationLink}
+                      onChange={(e) => { setTranslationLink(e.target.value); if(showValidationErrors) setShowValidationErrors(false); }}
+                      className={`w-full bg-[#131A11] border ${showValidationErrors && !translationLink ? 'border-red-500 bg-red-500/5' : 'border-[#3E4B37]'} text-[#F5F7F2] rounded-[4px] px-2.5 py-1.5 text-xs focus:outline-none focus:border-[#919B82] transition-colors`}
+                    />
+                  </div>
+
+                  <div className="space-y-1">
+                    <label className="block text-[9px] uppercase text-[#919B82] ml-1" title={t.supportTextTooltip}>{t.supportTextInput}</label>
+                    <input 
+                      type="text" 
+                      value={supportText}
+                      onChange={(e) => setSupportText(e.target.value)}
+                      placeholder={t.supportTextInput}
+                      className="w-full bg-[#131A11] border border-[#3E4B37] text-[#F5F7F2] rounded-[4px] px-2.5 py-1.5 text-xs focus:outline-none focus:border-[#919B82] transition-colors"
+                    />
+                  </div>
+
+                  <div className="space-y-1">
+                    <label className="block text-[9px] uppercase text-[#919B82] ml-1" title={t.changelogTooltip}>{t.changelogInput}</label>
+                    <textarea 
+                      value={changelog}
+                      onChange={(e) => setChangelog(e.target.value)}
+                      placeholder={t.changelogPlaceholder}
+                      className="w-full bg-[#131A11] border border-[#3E4B37] text-[#F5F7F2] rounded-[4px] px-2.5 py-1.5 text-xs focus:outline-none focus:border-[#919B82] transition-colors resize-y min-h-[70px]"
+                    />
+                  </div>
+                </section>
+
+                <section className="bg-[#10160F] border border-[#273522] rounded-lg p-4 shrink-0 shadow-sm">
+                  <div className="flex flex-col gap-3">
+                    <div className="flex items-center gap-2">
+                      <input
+                        type="checkbox"
+                        id="enableThankYou"
+                        checked={enableThankYouModule}
+                        onChange={(e) => setEnableThankYouModule(e.target.checked)}
+                        className="w-4 h-4 rounded bg-[#0D110C] border-[#3E4B37] text-[#919B82] focus:ring-[#919B82] focus:ring-offset-[#131A11] cursor-pointer"
+                      />
+                      <label htmlFor="enableThankYou" className="text-[11px] font-bold text-[#F5F7F2] uppercase tracking-wider cursor-pointer select-none">
+                        {(t as any).enableThankYouModule}
+                      </label>
+                    </div>
+                    
+                    <AnimatePresence>
+                      {enableThankYouModule && (
+                        <motion.div
+                          initial={{ height: 0, opacity: 0 }}
+                          animate={{ height: "auto", opacity: 1 }}
+                          exit={{ height: 0, opacity: 0 }}
+                          transition={{ duration: 0.2 }}
+                          className="space-y-3 overflow-hidden pt-2 border-t border-[#3E4B37]/20"
+                        >
                           <div className="space-y-1">
-                            <label className="block text-[9px] uppercase text-[#919B82]" title="Zložka alebo súbor v Assets, ktoré sa nakopírujú po Text Tool. Tieto súbory sa nenakopírujú na začiatku, ale až na konci.">
-                              Názov súboru alebo zložky v Assets
-                            </label>
+                            <label className="block text-[9px] uppercase text-[#919B82] ml-1">{(t as any).thankYouTextInput}</label>
+                            <textarea 
+                              value={thankYouText}
+                              onChange={(e) => setThankYouText(e.target.value)}
+                              className="w-full h-24 bg-[#131A11] border border-[#3E4B37] text-[#F5F7F2] rounded-[4px] px-2.5 py-1.5 text-xs focus:outline-none focus:border-[#919B82] transition-colors resize-none"
+                            />
+                          </div>
+                          <div className="space-y-1">
+                            <label className="block text-[9px] uppercase text-[#919B82] ml-1">{(t as any).ibanInput}</label>
                             <input 
                               type="text" 
-                              value={postToolFolder}
-                              onChange={(e) => setPostToolFolder(e.target.value)}
-                              placeholder="napr. PostToolFiles alebo Slovak\MyFont.ttf"
-                              className="w-full bg-[#131A11] border border-[#3E4B37] text-[#F5F7F2] rounded-[4px] px-2 py-1.5 text-xs focus:outline-none focus:border-[#919B82] transition-colors font-mono"
+                              value={iban}
+                              onChange={(e) => setIban(e.target.value)}
+                              placeholder="SKXX XXXX XXXX XXXX XXXX XXXX"
+                              className="w-full bg-[#131A11] border border-[#3E4B37] text-[#F5F7F2] rounded-[4px] px-2.5 py-1.5 text-xs focus:outline-none focus:border-[#919B82] transition-colors font-mono"
                             />
-                            <p className="text-[9px] text-[#919B82] mt-1 leading-tight">Zadaný súbor alebo obsah zložky sa nakopíruje priamo do zložky s hrou.</p>
                           </div>
-                          <div className="flex items-center gap-2 mt-2">
-                            <input 
-                              type="checkbox" 
-                              id="promptPostToolCheck"
-                              checked={promptPostTool} 
-                              onChange={(e) => setPromptPostTool(e.target.checked)} 
-                              className="accent-[#919B82] cursor-pointer"
+                        </motion.div>
+                      )}
+                    </AnimatePresence>
+                  </div>
+                </section>
+              </>
+            )}
+
+            {/* TAB 2: VZHĽAD (Banner, Auto-Theme, Farby, Efekty) */}
+            {activeSidebarTab === 'visual' && (
+              <>
+                {/* Banner & QR Card */}
+                <section className="bg-[#10160F] border border-[#273522] rounded-lg p-4 space-y-3 shrink-0 shadow-sm">
+                  <div className="flex items-center justify-between pb-2 border-b border-[#232F1E]">
+                    <span className="text-[11px] font-bold text-[#A4B599] uppercase tracking-wider">Banner a QR Kód</span>
+                    <span className="text-[9px] font-mono text-[#5A6D51]">GRAFIKA</span>
+                  </div>
+
+                  <div className="flex gap-2">
+                    <button 
+                      type="button"
+                      onClick={() => bannerInputRef.current?.click()}
+                      className="flex-1 bg-[#162014] border border-[#3E4B37] text-[#D7E4D0] rounded-md py-2 text-[11px] font-semibold cursor-pointer hover:bg-[#23321F] hover:border-[#6C855E] transition-colors truncate px-2"
+                    >
+                      {t.addBannerBtn}
+                    </button>
+                    <button 
+                      type="button"
+                      onClick={() => qrInputRef.current?.click()}
+                      className="flex-1 bg-[#162014] border border-[#3E4B37] text-[#D7E4D0] rounded-md py-2 text-[11px] font-semibold cursor-pointer hover:bg-[#23321F] hover:border-[#6C855E] transition-colors truncate px-2"
+                    >
+                      {t.addQrBtn}
+                    </button>
+                  </div>
+
+                  <label className="flex items-center gap-2 cursor-pointer pl-0.5 group">
+                    <div className="relative flex items-center justify-center">
+                      <input 
+                        type="checkbox" 
+                        checked={fullWindowBackground}
+                        onChange={(e) => setFullWindowBackground(e.target.checked)}
+                        className="peer appearance-none w-3.5 h-3.5 rounded-sm border border-[#3E4B37] bg-[#131A11] checked:bg-[#3E4B37] transition-colors cursor-pointer"
+                      />
+                      <svg className="absolute w-2.5 h-2.5 text-[#F5F7F2] opacity-0 peer-checked:opacity-100 pointer-events-none" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="3" strokeLinecap="round" strokeLinejoin="round">
+                        <polyline points="20 6 9 17 4 12"></polyline>
+                      </svg>
+                    </div>
+                    <span className="text-[11px] text-[#919B82] group-hover:text-[#F5F7F2] transition-colors">{t.fullWindowImageLabel}</span>
+                  </label>
+
+                  {bannerPreview && (
+                    <div className="space-y-2.5 pt-1">
+                      <div className="aspect-[4/1] w-full rounded-md overflow-hidden bg-black/50 border border-[#3E4B37] relative group">
+                        {bannerLoadError ? (
+                          <div className="w-full h-full flex flex-col items-center justify-center bg-red-900/20 text-[#919B82] p-2 text-center">
+                            <span className="text-2xl mb-1">⚠️</span>
+                            <span className="text-[10px] uppercase tracking-wider">{t.bannerError}</span>
+                          </div>
+                        ) : (
+                          <img
+                            src={bannerPreview}
+                            alt="Banner Preview"
+                            className="w-full h-full object-cover opacity-90"
+                            style={{ objectPosition: `${bannerPosition.x}% ${bannerPosition.y}%` }}
+                            onError={() => setBannerLoadError(true)}
+                          />
+                        )}
+                        <div className="absolute inset-0 bg-black/70 flex items-center justify-center gap-3 opacity-0 group-hover:opacity-100 transition-opacity">
+                          <button 
+                            type="button"
+                            onClick={() => {
+                              isNewBannerUploadRef.current = false;
+                              setCropImgSrc(originalBannerSrc || bannerPreview || '');
+                              setCropModalOpen(true);
+                            }}
+                            className="px-3.5 py-1.5 bg-[#3E4B37] hover:bg-[#4C5B43] text-[#F5F7F2] text-xs font-bold uppercase tracking-wider rounded transition-colors cursor-pointer"
+                          >
+                            {t.editBtn}
+                          </button>
+                          <button 
+                            type="button"
+                            onClick={() => {
+                              setBannerPreview(null);
+                              setBannerFile(null);
+                              setOriginalBannerSrc('');
+                              setCropImgSrc('');
+                              setBannerSourcePath('');
+                              setBannerCrop(undefined);
+                              setBannerPosition({ x: 50, y: 50 });
+                              setBannerLoadError(false);
+                              deleteBannerAsset('__current__');
+                            }}
+                            className="px-3.5 py-1.5 bg-red-900/80 hover:bg-red-800 text-white text-xs font-bold uppercase tracking-wider rounded transition-colors cursor-pointer"
+                          >
+                            {t.deleteBtn}
+                          </button>
+                        </div>
+                      </div>
+
+                      {/* Uložená cesta k banneru, umiestnenie, pozícia a výrez */}
+                      <div className="bg-[#0D120C] border border-[#273522] rounded-md p-2.5 space-y-2">
+                        <div className="space-y-1">
+                          <label className="flex items-center justify-between text-[9px] uppercase tracking-wider text-[#8FA185]">
+                            <span>Cesta / súbor bannera</span>
+                            <span className="text-[#6F8267] font-mono">
+                              {fullWindowBackground ? 'Celé okno' : 'Hlavička'}
+                            </span>
+                          </label>
+                          <input
+                            type="text"
+                            value={bannerSourcePath}
+                            onChange={(e) => setBannerSourcePath(e.target.value)}
+                            placeholder="napr. D:\Preklady\Hra\banner.jpg"
+                            className="w-full bg-[#131A11] border border-[#3E4B37]/80 text-[#F5F7F2] rounded px-2 py-1 text-[10px] font-mono focus:outline-none focus:border-[#919B82] transition-colors"
+                          />
+                        </div>
+
+                        <div className="grid grid-cols-2 gap-2">
+                          <div className="space-y-0.5">
+                            <div className="flex justify-between text-[9px] text-[#919B82]">
+                              <span>Pozícia X</span>
+                              <span className="font-mono">{bannerPosition.x}%</span>
+                            </div>
+                            <input
+                              type="range"
+                              min={0}
+                              max={100}
+                              value={bannerPosition.x}
+                              onChange={(e) => setBannerPosition(prev => ({ ...prev, x: Number(e.target.value) }))}
+                              className="w-full accent-[#6C855E] h-1 cursor-pointer"
                             />
-                            <label htmlFor="promptPostToolCheck" className="text-[9px] text-[#919B82] cursor-pointer leading-tight">
-                              Zobraziť výzvu a čakať na potvrdenie od užívateľa pred kopírovaním
-                            </label>
+                          </div>
+                          <div className="space-y-0.5">
+                            <div className="flex justify-between text-[9px] text-[#919B82]">
+                              <span>Pozícia Y</span>
+                              <span className="font-mono">{bannerPosition.y}%</span>
+                            </div>
+                            <input
+                              type="range"
+                              min={0}
+                              max={100}
+                              value={bannerPosition.y}
+                              onChange={(e) => setBannerPosition(prev => ({ ...prev, y: Number(e.target.value) }))}
+                              className="w-full accent-[#6C855E] h-1 cursor-pointer"
+                            />
+                          </div>
+                        </div>
+
+                        {bannerCrop && (
+                          <div className="flex items-center justify-between text-[9px] text-[#6F8267] font-mono pt-1 border-t border-[#232F1E]">
+                            <span>
+                              Výrez: X {Math.round(bannerCrop.x)}%, Y {Math.round(bannerCrop.y)}% ({Math.round(bannerCrop.width)}% × {Math.round(bannerCrop.height)}%)
+                            </span>
+                            <button
+                              type="button"
+                              onClick={() => {
+                                isNewBannerUploadRef.current = false;
+                                setCropImgSrc(originalBannerSrc || bannerPreview || '');
+                                setCropModalOpen(true);
+                              }}
+                              className="text-[#9EBA8D] hover:text-[#F5F7F2] underline cursor-pointer font-sans"
+                            >
+                              Upraviť výrez
+                            </button>
+                          </div>
+                        )}
+                      </div>
+
+                      {/* Auto-Extract Matching Color Theme from Uploaded Banner */}
+                      {bannerAnalysis && (
+                        <div className="bg-[#0E150D] border border-[#3E4B37]/80 rounded-md p-3 space-y-2.5">
+                          <div className="flex items-center justify-between">
+                            <div className="flex items-center gap-1.5 text-[10px] font-bold uppercase tracking-wider text-[#B8D4A8]">
+                              <Wand2 size={12} className="text-[#9EBA8D]" />
+                              <span>Farby z bannera</span>
+                            </div>
+                            {appliedThemeFeedback ? (
+                              <span className="text-[9px] font-semibold text-emerald-400">✓ {appliedThemeFeedback}</span>
+                            ) : (
+                              <span className="text-[9px] text-[#6F8267]">Kliknutím nastavíte akcent</span>
+                            )}
+                          </div>
+
+                          <div className="flex items-center gap-1.5">
+                            {bannerAnalysis.swatches.map((hex) => (
+                              <button
+                                key={hex}
+                                type="button"
+                                onClick={(e) => {
+                                  if (e.shiftKey) {
+                                    setColorTextLink(hex);
+                                    setAppliedThemeFeedback(`Odkaz ${hex}`);
+                                  } else {
+                                    setColorAccent(hex);
+                                    setAppliedThemeFeedback(`Akcent ${hex}`);
+                                  }
+                                  setTimeout(() => setAppliedThemeFeedback(''), 1800);
+                                }}
+                                title={`Klik = Akcent (${hex}) | Shift+Klik = Farba odkazov`}
+                                className="flex-1 h-6 rounded border border-white/15 hover:scale-105 hover:border-white/50 transition-all cursor-pointer shadow-inner"
+                                style={{ backgroundColor: hex }}
+                              />
+                            ))}
+                          </div>
+
+                          <div className="grid grid-cols-2 gap-2">
+                            <button
+                              type="button"
+                              onClick={() => applyExtractedPalette(bannerAnalysis.darkTheme, 'Tmavá téma použitá')}
+                              className="py-1.5 px-2.5 rounded bg-[#182316] hover:bg-[#253622] border border-[#3E4B37] text-[#F5F7F2] text-[10px] font-bold uppercase tracking-wider flex items-center justify-center gap-1.5 transition-colors cursor-pointer"
+                            >
+                              <Moon size={11} className="text-[#9EBA8D]" />
+                              <span>Tmavá téma</span>
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => applyExtractedPalette(bannerAnalysis.lightTheme, 'Svetlá téma použitá')}
+                              className="py-1.5 px-2.5 rounded bg-[#182316] hover:bg-[#253622] border border-[#3E4B37] text-[#F5F7F2] text-[10px] font-bold uppercase tracking-wider flex items-center justify-center gap-1.5 transition-colors cursor-pointer"
+                            >
+                              <Sun size={11} className="text-amber-300" />
+                              <span>Svetlá téma</span>
+                            </button>
                           </div>
                         </div>
                       )}
                     </div>
-                  </div>
-                )}
-              </div>
-
-              <div className="space-y-1">
-                <label className="block text-[9px] uppercase text-[#919B82] ml-1" title={t.installRelativePathTooltip}>{t.installRelativePathInput}</label>
-                <input 
-                  type="text" 
-                  value={installRelativePath}
-                  onChange={(e) => setInstallRelativePath(e.target.value)}
-                  placeholder="napr. Game\Content\Paks (nechajte prázdne pre koreň hry)"
-                  className="w-full bg-[#131A11] border border-[#3E4B37] text-[#F5F7F2] rounded-[4px] px-2 py-1.5 text-xs focus:outline-none focus:border-[#919B82] transition-colors font-mono"
-                />
-              </div>
-
-              <div className="mt-2 p-2 border border-[#3E4B37] rounded bg-[#1A2318]">
-                <div className="flex items-center gap-2">
-                  <input 
-                    type="checkbox" 
-                    id="extraFileCheck"
-                    checked={useExtraFile} 
-                    onChange={(e) => setUseExtraFile(e.target.checked)} 
-                    className="accent-[#919B82] cursor-pointer"
-                  />
-                  <label htmlFor="extraFileCheck" className="text-[10px] uppercase text-[#919B82] font-semibold cursor-pointer">Kopírovať ďalší súbor inam (Napr. .ini do Dokumentov)</label>
-                </div>
-                {useExtraFile && (
-                  <div className="mt-2 space-y-2">
-                    <div>
-                      <label className="block text-[9px] uppercase text-[#919B82] ml-1">Názov súboru z prekladu</label>
-                      <input 
-                        type="text" 
-                        value={extraFileName}
-                        onChange={(e) => setExtraFileName(e.target.value)}
-                        placeholder="napr. StarfieldCustom.ini"
-                        className="w-full bg-[#131A11] border border-[#3E4B37] text-[#F5F7F2] rounded-[4px] px-2 py-1.5 text-xs focus:outline-none focus:border-[#919B82] transition-colors font-mono"
-                      />
-                    </div>
-                    <div>
-                      <label className="block text-[9px] uppercase text-[#919B82] ml-1">Cieľová zložka pre súbor (použite {'{DOCUMENTS}'} alebo {'{USER_HOME}'})</label>
-                      <input 
-                        type="text" 
-                        value={extraFileDest}
-                        onChange={(e) => setExtraFileDest(e.target.value)}
-                        placeholder="napr. {DOCUMENTS}\My Games\Starfield"
-                        className="w-full bg-[#131A11] border border-[#3E4B37] text-[#F5F7F2] rounded-[4px] px-2 py-1.5 text-xs focus:outline-none focus:border-[#919B82] transition-colors font-mono"
-                      />
-                    </div>
-                  </div>
-                )}
-              </div>
-            </div>
-                  </motion.div>
-                )}
-              </AnimatePresence>
-          </section>
-
-          <section className="bg-[#131A11] border border-[#3E4B37]/30 rounded-md shrink-0 focus-within:ring-1 focus-within:ring-[#3E4B37]/50">
-              <div className="w-full px-4 py-3 flex flex-col gap-3">
-                <div className="flex items-center gap-2">
-                  <input
-                    type="checkbox"
-                    id="enableThankYou"
-                    checked={enableThankYouModule}
-                    onChange={(e) => setEnableThankYouModule(e.target.checked)}
-                    className="w-4 h-4 rounded bg-[#0D110C] border-[#3E4B37] text-[#919B82] focus:ring-[#919B82] focus:ring-offset-[#131A11]"
-                  />
-                  <label htmlFor="enableThankYou" className="text-[11px] font-bold text-[#F5F7F2] uppercase tracking-wider cursor-pointer select-none">
-                    {(t as any).enableThankYouModule}
-                  </label>
-                </div>
-                
-                <AnimatePresence>
-                  {enableThankYouModule && (
-                    <motion.div
-                      initial={{ height: 0, opacity: 0 }}
-                      animate={{ height: "auto", opacity: 1 }}
-                      exit={{ height: 0, opacity: 0 }}
-                      transition={{ duration: 0.2 }}
-                      className="space-y-3 overflow-hidden pt-2 border-t border-[#3E4B37]/20"
-                    >
-                      <div className="space-y-1">
-                        <label className="block text-[9px] uppercase text-[#919B82] ml-1">{(t as any).thankYouTextInput}</label>
-                        <textarea 
-                          value={thankYouText}
-                          onChange={(e) => setThankYouText(e.target.value)}
-                          className="w-full h-24 bg-[#131A11] border border-[#3E4B37] text-[#F5F7F2] rounded-[4px] px-2 py-1.5 text-xs focus:outline-none focus:border-[#919B82] transition-colors resize-none"
-                        />
-                      </div>
-                      <div className="space-y-1">
-                        <label className="block text-[9px] uppercase text-[#919B82] ml-1">{(t as any).ibanInput}</label>
-                        <input 
-                          type="text" 
-                          value={iban}
-                          onChange={(e) => setIban(e.target.value)}
-                          placeholder="SKXX XXXX XXXX XXXX XXXX XXXX"
-                          className="w-full bg-[#131A11] border border-[#3E4B37] text-[#F5F7F2] rounded-[4px] px-2 py-1.5 text-xs focus:outline-none focus:border-[#919B82] transition-colors font-mono"
-                        />
-                      </div>
-                    </motion.div>
                   )}
-                </AnimatePresence>
-              </div>
-          </section>
 
-          <section className="bg-[#131A11] border border-[#3E4B37]/30 rounded-md shrink-0 focus-within:ring-1 focus-within:ring-[#3E4B37]/50">
-              <button 
-                onClick={() => setIsMultimediaExpanded(!isMultimediaExpanded)}
-                className="w-full px-4 py-3 flex items-center justify-between text-[11px] font-bold text-[#919B82] hover:text-[#F5F7F2] hover:bg-[#3E4B37]/10 uppercase tracking-wider transition-colors cursor-pointer"
-              >
-                <span>Multimédiá a Súbory</span>
-                <motion.div
-                  animate={{ rotate: isMultimediaExpanded ? 180 : 0 }}
-                  transition={{ duration: 0.2, ease: "easeInOut" }}
-                >
-                  <ChevronDown size={14} />
-                </motion.div>
-              </button>
-              <AnimatePresence initial={false}>
-                {isMultimediaExpanded && (
-                  <motion.div
-                    initial={{ height: 0, opacity: 0 }}
-                    animate={{ height: "auto", opacity: 1 }}
-                    exit={{ height: 0, opacity: 0 }}
-                    transition={{ duration: 0.3, ease: "easeInOut" }}
-                    className="overflow-hidden"
-                  >
-                    <div className="px-4 pb-4 pt-1 border-t border-[#3E4B37]/20">
-            <div className="flex flex-col gap-1.5 mb-3">
-              <div className="flex gap-2">
-                <input 
-                  type="file" 
-                  accept="image/png, image/jpeg" 
-                  className="hidden" 
-                  ref={bannerInputRef} 
-                  onChange={handleBannerChange}
-                />
-                <input 
-                  type="file" 
-                  accept="image/png, image/jpeg" 
-                  className="hidden" 
-                  ref={qrInputRef} 
-                  onChange={handleQrChange}
-                />
-                <button 
-                  onClick={() => bannerInputRef.current?.click()}
-                  className="flex-1 bg-transparent border border-[#3E4B37] text-[#919B82] rounded-[4px] py-1.5 text-[11px] font-semibold cursor-pointer hover:bg-[#3E4B37]/20 transition-colors truncate px-2"
-                >
-                  {t.addBannerBtn}
-                </button>
-                <button 
-                  onClick={() => qrInputRef.current?.click()}
-                  className="flex-1 bg-transparent border border-[#3E4B37] text-[#919B82] rounded-[4px] py-1.5 text-[11px] font-semibold cursor-pointer hover:bg-[#3E4B37]/20 transition-colors truncate px-2"
-                >
-                  {t.addQrBtn}
-                </button>
-              </div>
-
-              <label className="flex items-center gap-2 cursor-pointer mt-0.5 pl-1 group">
-                <div className="relative flex items-center justify-center">
-                  <input 
-                    type="checkbox" 
-                    checked={fullWindowBackground}
-                    onChange={(e) => setFullWindowBackground(e.target.checked)}
-                    className="peer appearance-none w-3.5 h-3.5 rounded-sm border border-[#3E4B37] bg-[#131A11] checked:bg-[#3E4B37] transition-colors cursor-pointer"
-                  />
-                  <svg className="absolute w-2.5 h-2.5 text-[#F5F7F2] opacity-0 peer-checked:opacity-100 pointer-events-none" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="3" strokeLinecap="round" strokeLinejoin="round">
-                    <polyline points="20 6 9 17 4 12"></polyline>
-                  </svg>
-                </div>
-                <span className="text-[10px] lg:text-[11px] text-[#919B82] group-hover:text-[#F5F7F2] transition-colors">{t.fullWindowImageLabel}</span>
-              </label>
-            </div>
-            <div className="space-y-3 mb-3">
-              <input 
-                type="file" 
-                multiple
-                className="hidden" 
-                ref={filesInputRef} 
-                onChange={handleFilesChange}
-              />
-              <input 
-                type="file" 
-                webkitdirectory=""
-                multiple
-                className="hidden" 
-                ref={folderInputRef} 
-                onChange={handleFolderChange}
-              />
-              
-              <div 
-                onDragEnter={handleDrag}
-                onDragOver={handleDrag}
-                onDragLeave={handleDrag}
-                onDrop={(e) => { handleDrop(e); if(showValidationErrors) setShowValidationErrors(false); }}
-                onClick={() => filesInputRef.current?.click()}
-                className={`border border-dashed rounded-md p-5 text-center transition-all cursor-pointer flex flex-col items-center justify-center gap-1.5 ${
-                  isDragActive 
-                    ? "border-[#919B82] bg-[#3E4B37]/20 text-[#F5F7F2]" 
-                    : showValidationErrors && translationFiles.length === 0
-                      ? "border-red-500 bg-red-500/10 text-red-500"
-                      : "border-[#3E4B37] bg-[#131A11]/40 text-[#919B82] hover:bg-[#3E4B37]/10 hover:border-[#919B82]"
-                }`}
-              >
-                <FolderOpen className="w-6 h-6 opacity-75 text-[#919B82]" />
-                <span className="text-[11px] font-semibold tracking-wide">
-                  {isDragActive ? t.dragAndDropActive : t.dragAndDropZone}
-                </span>
-              </div>
-
-              <div className="flex gap-2">
-                <button 
-                  onClick={(e) => { e.stopPropagation(); filesInputRef.current?.click(); }}
-                  className="flex-1 bg-transparent border border-[#3E4B37] text-[#919B82] rounded-[4px] py-1.5 text-[10px] lg:text-[11px] font-semibold cursor-pointer hover:bg-[#3E4B37]/20 transition-colors truncate px-2"
-                >
-                  {t.addFilesBtn}
-                </button>
-                <button 
-                  onClick={(e) => { e.stopPropagation(); folderInputRef.current?.click(); }}
-                  className="flex-1 bg-transparent border border-[#3E4B37] text-[#919B82] rounded-[4px] py-1.5 text-[10px] lg:text-[11px] font-semibold cursor-pointer hover:bg-[#3E4B37]/20 transition-colors truncate px-2"
-                >
-                  {t.addFolderBtn}
-                </button>
-              </div>
-            </div>
-
-            {bannerPreview && (
-              <div className="mb-4 space-y-2">
-                <div className="aspect-[4/1] w-full rounded-md overflow-hidden bg-black/50 border border-[#3E4B37] relative group">
-                  {bannerLoadError ? (
-                    <div className="w-full h-full flex flex-col items-center justify-center bg-red-900/20 text-[#919B82] p-2 text-center">
-                      <span className="text-2xl mb-1">⚠️</span>
-                      <span className="text-[10px] uppercase tracking-wider">{t.bannerError}</span>
+                  {qrCodePreview && (
+                    <div className="pt-2 border-t border-[#232F1E] flex items-center gap-3">
+                      <div className="aspect-square w-16 h-16 rounded-md overflow-hidden bg-black/50 border border-[#3E4B37] relative group shrink-0">
+                        {qrLoadError ? (
+                          <div className="w-full h-full flex flex-col items-center justify-center bg-red-900/20 text-[#919B82] p-1 text-center">
+                            <span className="text-sm">⚠️</span>
+                          </div>
+                        ) : (
+                          <img src={qrCodePreview} alt="QR Code Preview" className="w-full h-full object-contain bg-white p-0.5" onError={() => setQrLoadError(true)} />
+                        )}
+                      </div>
+                      <div className="flex-1 min-w-0">
+                        <p className="text-[11px] font-semibold text-[#F5F7F2]">Uložený QR Kód</p>
+                        <p className="text-[9px] text-[#8FA185]">Automaticky sa používa pre ďalšie projekty.</p>
+                        <button 
+                          type="button"
+                          onClick={() => { 
+                            setQrCodePreview(null); 
+                            setQrCodeFile(null); 
+                            setQrLoadError(false); 
+                            try {
+                              localStorage.removeItem('aegis_persistent_qrcode_data');
+                              localStorage.removeItem('aegis_persistent_qrcode_name');
+                            } catch (err) { }
+                          }}
+                          className="mt-1.5 px-2 py-0.5 bg-red-950/60 hover:bg-red-900 text-red-200 border border-red-900/60 text-[9px] font-bold uppercase tracking-wider rounded transition-colors cursor-pointer"
+                        >
+                          {t.deleteBtn}
+                        </button>
+                      </div>
                     </div>
-                  ) : (
-                    <img
-                      src={bannerPreview}
-                      alt="Banner Preview"
-                      className="w-full h-full object-cover opacity-85"
-                      style={{ objectPosition: `${bannerPosition.x}% ${bannerPosition.y}%` }}
-                      onError={() => setBannerLoadError(true)}
-                    />
                   )}
-                  <div className="absolute inset-0 bg-black/70 flex items-center justify-center gap-4 opacity-0 group-hover:opacity-100 transition-opacity">
-                    <button 
-                      onClick={() => {
-                        isNewBannerUploadRef.current = false;
-                        setCropImgSrc(originalBannerSrc || bannerPreview || '');
-                        setCropModalOpen(true);
-                      }}
-                      className="px-4 py-2 bg-[#3E4B37] hover:bg-[#4C5B43] text-[#F5F7F2] text-xs font-bold uppercase tracking-wider rounded transition-colors cursor-pointer"
-                    >
-                      {t.editBtn}
-                    </button>
-                    <button 
-                      onClick={() => {
-                        setBannerPreview(null);
-                        setBannerFile(null);
-                        setOriginalBannerSrc('');
-                        setCropImgSrc('');
-                        setBannerSourcePath('');
-                        setBannerCrop(undefined);
-                        setBannerPosition({ x: 50, y: 50 });
-                        setBannerLoadError(false);
-                        deleteBannerAsset('__current__');
-                      }}
-                      className="px-4 py-2 bg-red-900/80 hover:bg-red-800 text-white text-xs font-bold uppercase tracking-wider rounded transition-colors cursor-pointer"
-                    >
-                      {t.deleteBtn}
-                    </button>
-                  </div>
-                </div>
+                </section>
 
-                {/* Uložená cesta k banneru, umiestnenie, pozícia a výrez */}
-                <div className="bg-[#0D120C] border border-[#273522] rounded-md p-2.5 space-y-2">
+                {/* Color Theme Card */}
+                <section className="bg-[#10160F] border border-[#273522] rounded-lg p-4 space-y-3 shrink-0 shadow-sm">
+                  <div className="flex items-center justify-between pb-2 border-b border-[#232F1E]">
+                    <span className="text-[11px] font-bold text-[#A4B599] uppercase tracking-wider">Farebná téma</span>
+                    <span className="text-[9px] font-mono text-[#5A6D51]">WCAG KONTRAST</span>
+                  </div>
+
                   <div className="space-y-1">
-                    <label className="flex items-center justify-between text-[9px] uppercase tracking-wider text-[#8FA185]">
-                      <span>Cesta / súbor bannera</span>
-                      <span className="text-[#6F8267] font-mono">
-                        {fullWindowBackground ? 'Celé okno' : 'Hlavička'}
+                    <label className="block text-[9px] uppercase text-[#919B82] ml-1" title={(t as any).presetTooltip || ''}>{(t as any).presetInput}</label>
+                    <select
+                      value={
+                        (textColorMain.toUpperCase() === '#FFFFFF' && textColorSecondary.toUpperCase() === '#A0A0A0' && colorBg.toUpperCase() === '#141414' && colorSurface.toUpperCase() === '#222222' && colorAccent.toUpperCase() === '#333333') ? 'dark' :
+                        (textColorMain.toUpperCase() === '#111111' && textColorSecondary.toUpperCase() === '#555555' && colorBg.toUpperCase() === '#F5F5F5' && colorSurface.toUpperCase() === '#E0E0E0' && colorAccent.toUpperCase() === '#CCCCCC') ? 'light' :
+                        (textColorMain.toUpperCase() === '#FCEE0A' && textColorSecondary.toUpperCase() === '#00FFFF' && colorBg.toUpperCase() === '#101020' && colorSurface.toUpperCase() === '#202040' && colorAccent.toUpperCase() === '#FF003C') ? 'cyberpunk' :
+                        (textColorMain.toUpperCase() === '#F5F7F2' && textColorSecondary.toUpperCase() === '#919B82' && colorBg.toUpperCase() === '#111111' && colorSurface.toUpperCase() === '#222222' && colorAccent.toUpperCase() === '#3E4B37') ? 'forest' : 'custom'
+                      }
+                      onChange={(e) => {
+                        const p = e.target.value;
+                        const r = (mc: string, sc: string, bg: string, sf: string, ac: string) => {
+                          setTextColorMain(mc); setTextColorSecondary(sc); setColorBg(bg); setColorSurface(sf); setColorAccent(ac);
+                          setColorTextTitle(mc); setColorTextLink(sc); setColorTextStatus(sc); setColorTextButton(mc); setColorTextButtonPrimary(mc); setColorTextBadge(mc);
+                        };
+                        if (p === 'dark') { r('#FFFFFF', '#A0A0A0', '#141414', '#222222', '#333333'); }
+                        else if (p === 'light') { r('#111111', '#555555', '#F5F5F5', '#E0E0E0', '#CCCCCC'); }
+                        else if (p === 'cyberpunk') { r('#FCEE0A', '#00FFFF', '#101020', '#202040', '#FF003C'); }
+                        else if (p === 'forest') { r('#F5F7F2', '#919B82', '#111111', '#222222', '#3E4B37'); }
+                      }}
+                      className="w-full bg-[#131A11] border border-[#3E4B37] text-[#F5F7F2] rounded-[4px] px-2 py-1.5 text-[11px] focus:outline-none focus:border-[#919B82] transition-colors"
+                    >
+                      <option value="custom">-- {(t as any).presetCustom} --</option>
+                      <option value="forest">{(t as any).presetForest} (#F5F7F2 / #919B82)</option>
+                      <option value="dark">{(t as any).presetDark} (#FFFFFF / #A0A0A0)</option>
+                      <option value="light">{(t as any).presetLight} (#111111 / #555555)</option>
+                      <option value="cyberpunk">{(t as any).presetCyberpunk} (#FCEE0A / #00FFFF)</option>
+                    </select>
+                  </div>
+
+                  <div className="grid grid-cols-2 gap-3">
+                    <div className="space-y-1">
+                      <div className="flex items-center justify-between px-1">
+                        <label className="block text-[9px] uppercase text-[#919B82]" title={t.textColorMainTooltip}>{t.textColorMainInput}</label>
+                        <span 
+                          className={`text-[9px] scale-[0.9] px-1 rounded font-bold border transition-colors cursor-help ${
+                            contrastRatioMain < 4.5 
+                              ? 'bg-amber-950/40 text-amber-500 border-amber-900/40 animate-pulse' 
+                              : 'bg-emerald-950/40 text-emerald-400 border-emerald-900/40'
+                          }`} 
+                          title={
+                            contrastRatioMain < 4.5 
+                              ? (t as any).contrastWarningText.replace('{ratio}', contrastRatioMain.toString()) 
+                              : `${(t as any).contrastLabel}: ${contrastRatioMain}:1`
+                          }
+                        >
+                          {contrastRatioMain < 4.5 ? '⚠️ ' : ''}{contrastRatioMain}:1
+                        </span>
+                      </div>
+                      <div className="flex bg-[#131A11] border border-[#3E4B37] rounded-[4px] p-1 gap-2 items-center">
+                        <input
+                          type="color"
+                          value={textColorMain}
+                          onChange={(e) => setTextColorMain(e.target.value)}
+                          className="w-6 h-6 rounded shrink-0 bg-transparent cursor-pointer border-none p-0"
+                        />
+                        <input
+                          type="text"
+                          value={textColorMain}
+                          onChange={(e) => setTextColorMain(e.target.value.toUpperCase())}
+                          className="w-full bg-transparent text-[#F5F7F2] text-xs focus:outline-none uppercase font-mono"
+                          maxLength={7}
+                        />
+                      </div>
+                    </div>
+
+                    <div className="space-y-1">
+                      <div className="flex items-center justify-between px-1">
+                        <label className="block text-[9px] uppercase text-[#919B82]" title={t.textColorSecTooltip}>{t.textColorSecInput}</label>
+                        <span 
+                          className={`text-[9px] scale-[0.9] px-1 rounded font-bold border transition-colors cursor-help ${
+                            contrastRatioSec < 4.5 
+                              ? 'bg-amber-950/40 text-amber-500 border-amber-900/40 animate-pulse' 
+                              : 'bg-emerald-950/40 text-emerald-400 border-emerald-900/40'
+                          }`} 
+                          title={
+                            contrastRatioSec < 4.5 
+                              ? (t as any).contrastWarningText.replace('{ratio}', contrastRatioSec.toString()) 
+                              : `${(t as any).contrastLabel}: ${contrastRatioSec}:1`
+                          }
+                        >
+                          {contrastRatioSec < 4.5 ? '⚠️ ' : ''}{contrastRatioSec}:1
+                        </span>
+                      </div>
+                      <div className="flex bg-[#131A11] border border-[#3E4B37] rounded-[4px] p-1 gap-2 items-center">
+                        <input
+                          type="color"
+                          value={textColorSecondary}
+                          onChange={(e) => setTextColorSecondary(e.target.value)}
+                          className="w-6 h-6 rounded shrink-0 bg-transparent cursor-pointer border-none p-0"
+                        />
+                        <input
+                          type="text"
+                          value={textColorSecondary}
+                          onChange={(e) => setTextColorSecondary(e.target.value.toUpperCase())}
+                          className="w-full bg-transparent text-[#F5F7F2] text-xs focus:outline-none uppercase font-mono"
+                          maxLength={7}
+                        />
+                      </div>
+                    </div>
+                  </div>
+                  
+                  <div>
+                    <button 
+                      type="button"
+                      onClick={() => setShowAdvancedColors(!showAdvancedColors)}
+                      className="flex items-center justify-between w-full p-2 bg-[#172015] border border-[#3E4B37] rounded-[4px] text-[10px] uppercase font-bold tracking-wider text-[#919B82] hover:bg-[#1C271A] hover:text-[#F5F7F2] transition-colors cursor-pointer"
+                    >
+                      <span>{(t as any).advancedSettingsTitle}</span>
+                      <span className="text-xs transition-transform" style={{ transform: showAdvancedColors ? 'rotate(180deg)' : 'rotate(0)' }}>
+                        ▼
                       </span>
-                    </label>
-                    <input
-                      type="text"
-                      value={bannerSourcePath}
-                      onChange={(e) => setBannerSourcePath(e.target.value)}
-                      placeholder="napr. D:\Preklady\Hra\banner.jpg"
-                      className="w-full bg-[#131A11] border border-[#3E4B37]/80 text-[#F5F7F2] rounded px-2 py-1 text-[10px] font-mono focus:outline-none focus:border-[#919B82] transition-colors"
+                    </button>
+                    
+                    <AnimatePresence>
+                      {showAdvancedColors && (
+                        <motion.div
+                          initial={{ height: 0, opacity: 0 }}
+                          animate={{ height: "auto", opacity: 1 }}
+                          exit={{ height: 0, opacity: 0 }}
+                          className="overflow-hidden"
+                        >
+                          <div className="pt-3 pb-2 px-2 grid grid-cols-2 gap-2.5 border-l border-r border-b border-[#3E4B37] bg-[#0D120C] rounded-b-[4px]">
+                            {[
+                              { l: (t as any).colorBgInput, v: colorBg, s: setColorBg },
+                              { l: (t as any).colorSurfaceInput, v: colorSurface, s: setColorSurface },
+                              { l: (t as any).colorAccentInput, v: colorAccent, s: setColorAccent },
+                              { l: (t as any).colorTextTitleInput, v: colorTextTitle, s: setColorTextTitle },
+                              { l: (t as any).colorTextLinkInput, v: colorTextLink, s: setColorTextLink },
+                              { l: (t as any).colorTextStatusInput, v: colorTextStatus, s: setColorTextStatus },
+                              { l: (t as any).colorTextButtonInput, v: colorTextButton, s: setColorTextButton },
+                              { l: (t as any).colorTextButtonPrimaryInput, v: colorTextButtonPrimary, s: setColorTextButtonPrimary },
+                              { l: (t as any).colorTextBadgeInput, v: colorTextBadge, s: setColorTextBadge }
+                            ].map((c) => (
+                              <div className="space-y-1 col-span-2 sm:col-span-1" key={c.l}>
+                                <label className="block text-[9px] uppercase text-[#919B82] ml-1">{c.l}</label>
+                                <div className="flex bg-[#131A11] border border-[#3E4B37] rounded-[4px] p-1 gap-2 items-center">
+                                  <input
+                                    type="color"
+                                    value={c.v}
+                                    onChange={(e) => c.s(e.target.value)}
+                                    className="w-6 h-6 rounded shrink-0 bg-transparent cursor-pointer border-none p-0"
+                                  />
+                                  <input
+                                    type="text"
+                                    value={c.v}
+                                    onChange={(e) => c.s(e.target.value.toUpperCase())}
+                                    className="w-full bg-transparent text-[#F5F7F2] text-xs focus:outline-none uppercase font-mono"
+                                    maxLength={7}
+                                  />
+                                </div>
+                              </div>
+                            ))}
+
+                            <div className="space-y-1 col-span-2 mt-1 pt-2 border-t border-[#3E4B37]/40">
+                              <button
+                                type="button"
+                                onClick={generateRandomScheme}
+                                className="w-full py-1.5 bg-[#3E4B37]/30 hover:bg-[#3E4B37]/60 text-[#F5F7F2] text-xs font-bold rounded-[4px] transition-colors border border-[#3E4B37] cursor-pointer"
+                              >
+                                {(t as any).randomSchemeButton || 'Generovať náhodnú schému'}
+                              </button>
+                            </div>
+
+                            <div className="space-y-1 col-span-2 pt-2 border-t border-[#3E4B37]/40">
+                              <div className="flex gap-2">
+                                <input
+                                  type="text"
+                                  value={newSchemeName}
+                                  onChange={(e) => setNewSchemeName(e.target.value)}
+                                  placeholder={(t as any).saveSchemePlaceholder}
+                                  className="flex-1 bg-[#131A11] border border-[#3E4B37] text-[#F5F7F2] rounded-[4px] px-2 py-1 text-xs focus:outline-none focus:border-[#919B82] transition-colors"
+                                />
+                                <button
+                                  type="button"
+                                  onClick={saveCurrentScheme}
+                                  disabled={!newSchemeName.trim()}
+                                  className="px-3 py-1 bg-[#3E4B37] hover:bg-[#4C5B43] disabled:opacity-50 disabled:cursor-not-allowed text-[#F5F7F2] text-xs font-bold rounded-[4px] transition-colors cursor-pointer"
+                                >
+                                  {(t as any).saveSchemeButton}
+                                </button>
+                              </div>
+                            </div>
+
+                            {savedSchemes.length > 0 && (
+                              <div className="space-y-2 col-span-2 pt-2 border-t border-[#3E4B37]/40">
+                                <label className="block text-[9px] uppercase text-[#919B82] ml-1">{(t as any).savedSchemesTitle}</label>
+                                <div className="grid grid-cols-1 gap-2 max-h-[120px] overflow-y-auto custom-scrollbar pr-1">
+                                  {savedSchemes.map(scheme => (
+                                    <div key={scheme.id} className="flex items-center justify-between bg-[#131A11] border border-[#3E4B37] rounded-[4px] p-1.5 hover:bg-[#1A2416] transition-colors">
+                                      <button
+                                        type="button"
+                                        onClick={() => applyScheme(scheme)}
+                                        className="flex-1 flex items-center gap-2 text-left text-[#F5F7F2] text-xs px-1 cursor-pointer hover:text-[#A8C789] transition-colors"
+                                      >
+                                        <div className="flex items-center gap-0.5" title="Text / Sec / Bg / Surf / Accent">
+                                          <div className="w-3 h-3 rounded-sm border border-black/50" style={{ backgroundColor: scheme.textColorMain }} />
+                                          <div className="w-3 h-3 rounded-sm border border-black/50" style={{ backgroundColor: scheme.textColorSecondary }} />
+                                          <div className="w-3 h-3 rounded-sm border border-white/20" style={{ backgroundColor: scheme.colorBg }} />
+                                          <div className="w-3 h-3 rounded-sm border border-white/20" style={{ backgroundColor: scheme.colorSurface }} />
+                                          <div className="w-3 h-3 rounded-sm border border-white/20" style={{ backgroundColor: scheme.colorAccent }} />
+                                        </div>
+                                        <span className="truncate max-w-[120px] font-medium">{scheme.name}</span>
+                                      </button>
+                                      <button
+                                        type="button"
+                                        onClick={(e) => deleteScheme(scheme.id, e)}
+                                        title={(t as any).deleteSchemeTitle}
+                                        className="w-5 h-5 flex items-center justify-center text-[#919B82] hover:text-[#ef4444] hover:bg-[#ef4444]/10 rounded-sm transition-colors shrink-0 cursor-pointer"
+                                      >
+                                        ✕
+                                      </button>
+                                    </div>
+                                  ))}
+                                </div>
+                              </div>
+                            )}
+                          </div>
+                        </motion.div>
+                      )}
+                    </AnimatePresence>
+                  </div>
+                </section>
+
+                {/* Effects Card */}
+                <section className="bg-[#10160F] border border-[#273522] rounded-lg overflow-hidden shrink-0 shadow-sm">
+                  <button
+                    type="button"
+                    onClick={() => setIsEffectsExpanded(!isEffectsExpanded)}
+                    className="w-full px-4 py-3 flex items-center justify-between text-[11px] font-bold text-[#A4B599] hover:text-[#F5F7F2] hover:bg-[#1C261A]/40 uppercase tracking-wider transition-colors cursor-pointer"
+                  >
+                    <div className="flex items-center gap-2">
+                      <Sparkles size={13} className="text-[#919B82]" />
+                      <span>{t.effectsSectionTitle}</span>
+                    </div>
+                    <motion.div
+                      animate={{ rotate: isEffectsExpanded ? 180 : 0 }}
+                      transition={{ duration: 0.2, ease: "easeInOut" }}
+                    >
+                      <ChevronDown size={14} />
+                    </motion.div>
+                  </button>
+                  <AnimatePresence initial={false}>
+                    {isEffectsExpanded && (
+                      <motion.div
+                        initial={{ height: 0, opacity: 0 }}
+                        animate={{ height: "auto", opacity: 1 }}
+                        exit={{ height: 0, opacity: 0 }}
+                        transition={{ duration: 0.25, ease: "easeInOut" }}
+                        className="overflow-hidden"
+                      >
+                        <div className="px-4 pb-4 pt-2 border-t border-[#232F1E]">
+                          <EffectsSection
+                            effects={installerEffects}
+                            onChange={handleEffectsChange}
+                            t={t}
+                          />
+                        </div>
+                      </motion.div>
+                    )}
+                  </AnimatePresence>
+                </section>
+              </>
+            )}
+
+            {/* TAB 3: PLATFORMY & NÁSTROJE */}
+            {activeSidebarTab === 'platforms' && (
+              <>
+                <section className="bg-[#10160F] border border-[#273522] rounded-lg p-4 space-y-3.5 shrink-0 shadow-sm">
+                  <div className="flex items-center justify-between pb-2 border-b border-[#232F1E]">
+                    <span className="text-[11px] font-bold text-[#A4B599] uppercase tracking-wider">Vyhľadávanie hry a cesty</span>
+                    <span className="text-[9px] font-mono text-[#5A6D51]">DETEKCIA</span>
+                  </div>
+
+                  <div className="space-y-1.5">
+                    <label className="block text-[10px] font-medium tracking-wide uppercase text-[#8FA185] ml-0.5" title={t.validationPathTooltip}>{t.validationPathInput}</label>
+                    <input 
+                      type="text" 
+                      value={validationPath}
+                      onChange={(e) => { setValidationPath(e.target.value); if(showValidationErrors) setShowValidationErrors(false); }}
+                      placeholder="napr. Crimson Desert"
+                      className={`w-full bg-[#0D120C] border ${showValidationErrors && !validationPath && !selectedPlatforms.some(p => (platformPaths[p] || '').trim()) ? 'border-red-500 bg-red-500/10' : 'border-[#273522] focus:border-[#6C855E] focus:ring-1 focus:ring-[#6C855E]/30'} text-[#F5F7F2] rounded-md px-3 py-2 text-xs focus:outline-none transition-all font-mono`}
                     />
                   </div>
 
-                  <div className="grid grid-cols-2 gap-2">
-                    <div className="space-y-0.5">
-                      <div className="flex justify-between text-[9px] text-[#919B82]">
-                        <span>Pozícia X</span>
-                        <span className="font-mono">{bannerPosition.x}%</span>
-                      </div>
-                      <input
-                        type="range"
-                        min={0}
-                        max={100}
-                        value={bannerPosition.x}
-                        onChange={(e) => setBannerPosition(prev => ({ ...prev, x: Number(e.target.value) }))}
-                        className="w-full accent-[#6C855E] h-1 cursor-pointer"
-                      />
-                    </div>
-                    <div className="space-y-0.5">
-                      <div className="flex justify-between text-[9px] text-[#919B82]">
-                        <span>Pozícia Y</span>
-                        <span className="font-mono">{bannerPosition.y}%</span>
-                      </div>
-                      <input
-                        type="range"
-                        min={0}
-                        max={100}
-                        value={bannerPosition.y}
-                        onChange={(e) => setBannerPosition(prev => ({ ...prev, y: Number(e.target.value) }))}
-                        className="w-full accent-[#6C855E] h-1 cursor-pointer"
-                      />
-                    </div>
-                  </div>
-
-                  {bannerCrop && (
-                    <div className="flex items-center justify-between text-[9px] text-[#6F8267] font-mono pt-1 border-t border-[#232F1E]">
-                      <span>
-                        Výrez: X {Math.round(bannerCrop.x)}%, Y {Math.round(bannerCrop.y)}% ({Math.round(bannerCrop.width)}% × {Math.round(bannerCrop.height)}%)
-                      </span>
+                  <div className="space-y-1.5">
+                    <div className="flex items-center justify-between gap-2">
+                      <label className="block text-[10px] font-medium tracking-wide uppercase text-[#8FA185] ml-0.5">
+                        Platforma (multi-výber)
+                      </label>
                       <button
                         type="button"
-                        onClick={() => {
-                          isNewBannerUploadRef.current = false;
-                          setCropImgSrc(originalBannerSrc || bannerPreview || '');
-                          setCropModalOpen(true);
-                        }}
-                        className="text-[#9EBA8D] hover:text-[#F5F7F2] underline cursor-pointer font-sans"
+                        onClick={selectAllPrimaryPlatforms}
+                        className="text-[9px] font-bold uppercase tracking-wider px-2 py-0.5 rounded bg-[#273522]/70 hover:bg-[#3E4B37] text-[#B8CCAB] border border-[#3E4B37] transition-colors cursor-pointer shrink-0"
+                        title="Rýchlo označiť Steam + Xbox + Ubisoft"
                       >
-                        Upraviť výrez
+                        + Multi (Steam + Xbox + Ubisoft)
                       </button>
                     </div>
-                  )}
-                </div>
-              </div>
-            )}
-
-            {qrCodePreview && (
-              <div className="mb-4 aspect-square w-24 h-24 mx-auto rounded-md overflow-hidden bg-black/50 border border-[#3E4B37] relative group">
-                {qrLoadError ? (
-                  <div className="w-full h-full flex flex-col items-center justify-center bg-red-900/20 text-[#919B82] p-2 text-center">
-                    <span className="text-xl mb-1">⚠️</span>
-                    <span className="text-[9px] uppercase tracking-wider leading-tight">{t.qrError}</span>
+                    <div className="grid grid-cols-2 sm:grid-cols-4 gap-1 p-1 bg-[#0D120C] border border-[#273522] rounded-lg text-[10px] text-[#F5F7F2]">
+                      <button 
+                        type="button"
+                        className={`py-1.5 px-2 rounded font-semibold transition-all cursor-pointer ${selectedPlatforms.length === 0 ? 'bg-[#3E4B37] text-white shadow-sm' : 'text-[#8FA185] hover:bg-[#1A2417] hover:text-[#F5F7F2]'}`}
+                        onClick={clearAllPlatforms}
+                      >
+                        Žiadna
+                      </button>
+                      <button 
+                        type="button"
+                        className={`py-1.5 px-2 rounded font-semibold transition-all cursor-pointer flex items-center justify-center gap-1 ${selectedPlatforms.includes('steam') ? 'bg-[#1A2B3C] text-[#66C0F4] border border-[#2A475E] shadow-sm' : 'text-[#8FA185] hover:bg-[#1A2B3C]/40 hover:text-white'}`}
+                        onClick={() => togglePlatform('steam')}
+                      >
+                        {selectedPlatforms.includes('steam') && <span>✓</span>}
+                        <span>Steam</span>
+                      </button>
+                      <button 
+                        type="button"
+                        className={`py-1.5 px-2 rounded font-semibold transition-all cursor-pointer flex items-center justify-center gap-1 ${selectedPlatforms.includes('xbox') ? 'bg-[#107C10] text-white border border-[#1E9E1E] shadow-sm' : 'text-[#8FA185] hover:bg-[#107C10]/40 hover:text-white'}`}
+                        onClick={() => togglePlatform('xbox')}
+                      >
+                        {selectedPlatforms.includes('xbox') && <span>✓</span>}
+                        <span>Xbox</span>
+                      </button>
+                      <button 
+                        type="button"
+                        className={`py-1.5 px-2 rounded font-semibold transition-all cursor-pointer flex items-center justify-center gap-1 ${selectedPlatforms.includes('ubisoft') ? 'bg-[#0070ff] text-white border border-[#338dff] shadow-sm' : 'text-[#8FA185] hover:bg-[#0070ff]/40 hover:text-white'}`}
+                        onClick={() => togglePlatform('ubisoft')}
+                      >
+                        {selectedPlatforms.includes('ubisoft') && <span>✓</span>}
+                        <span>Ubisoft</span>
+                      </button>
+                      <button 
+                        type="button"
+                        className={`py-1.5 px-2 rounded font-semibold transition-all cursor-pointer flex items-center justify-center gap-1 ${selectedPlatforms.includes('epic') ? 'bg-[#262626] text-white border border-[#525252] shadow-sm' : 'text-[#8FA185] hover:bg-[#262626]/60 hover:text-white'}`}
+                        onClick={() => togglePlatform('epic')}
+                      >
+                        {selectedPlatforms.includes('epic') && <span>✓</span>}
+                        <span>Epic</span>
+                      </button>
+                      <button 
+                        type="button"
+                        className={`py-1.5 px-2 rounded font-semibold transition-all cursor-pointer flex items-center justify-center gap-1 ${selectedPlatforms.includes('gog') ? 'bg-[#5c2f82] text-white border border-[#743b9c] shadow-sm' : 'text-[#8FA185] hover:bg-[#5c2f82]/40 hover:text-white'}`}
+                        onClick={() => togglePlatform('gog')}
+                      >
+                        {selectedPlatforms.includes('gog') && <span>✓</span>}
+                        <span>GOG</span>
+                      </button>
+                      <button 
+                        type="button"
+                        className={`py-1.5 px-2 rounded font-semibold transition-all cursor-pointer flex items-center justify-center gap-1 ${selectedPlatforms.includes('ea') ? 'bg-[#ff4747] text-white border border-[#ff6b6b] shadow-sm' : 'text-[#8FA185] hover:bg-[#ff4747]/40 hover:text-white'}`}
+                        onClick={() => togglePlatform('ea')}
+                      >
+                        {selectedPlatforms.includes('ea') && <span>✓</span>}
+                        <span>EA</span>
+                      </button>
+                    </div>
+                    {selectedPlatforms.length > 1 && (
+                      <p className="text-[9px] text-[#8FA185] ml-1">
+                        Priorita automatického vyhľadávania: <span className="text-[#F5F7F2] font-semibold">{(['steam', 'xbox', 'ubisoft', 'epic', 'gog', 'ea'] as PlatformType[]).filter(p => selectedPlatforms.includes(p)).map(p => p.toUpperCase()).join(' → ')}</span>
+                      </p>
+                    )}
                   </div>
-                ) : (
-                  <img src={qrCodePreview} alt="QR Code Preview" className="w-full h-full object-contain" onError={() => setQrLoadError(true)} />
-                )}
-                <div className="absolute inset-0 bg-black/70 flex items-center justify-center opacity-0 group-hover:opacity-100 transition-opacity">
-                  <button 
-                    onClick={() => { 
-                      setQrCodePreview(null); 
-                      setQrCodeFile(null); 
-                      setQrLoadError(false); 
-                      try {
-                        localStorage.removeItem('aegis_persistent_qrcode_data');
-                        localStorage.removeItem('aegis_persistent_qrcode_name');
-                      } catch (err) { }
-                    }}
-                    className="px-2 py-1 bg-red-900/80 hover:bg-red-800 text-white text-[10px] font-bold uppercase tracking-wider rounded transition-colors"
-                  >
-                    {t.deleteBtn}
-                  </button>
-                </div>
-              </div>
-            )}
-            
-            {translationFiles.length > 0 && (
-              <FileList 
-                files={translationFiles} 
-                onRemove={handleRemoveFile} 
-                onClearAll={() => setTranslationFiles([])} 
-              />
+
+                  {selectedPlatforms.length > 0 && (
+                    <div className="space-y-2.5 mt-2">
+                      {(['steam', 'xbox', 'ubisoft', 'epic', 'gog', 'ea'] as PlatformType[])
+                        .filter(p => selectedPlatforms.includes(p))
+                        .map(platformKey => {
+                          const meta: Record<PlatformType, { title: string; badgeClass: string; placeholder: string; hint: string }> = {
+                            steam: {
+                              title: 'STEAM – Nastavenie vyhľadávania a cieľovej cesty',
+                              badgeClass: 'border-[#2A475E] bg-[#1A2B3C]/30 text-[#66C0F4]',
+                              placeholder: "napr. \\SteamLibrary\\steamapps\\common\\No Man's Sky",
+                              hint: "Ak sa nájde cesta pre Steam, obsah balíčka sa nakopíruje priamo do koncovej zložky (napr. \\No Man's Sky)."
+                            },
+                            xbox: {
+                              title: 'XBOX / PC GAME PASS – Kontrolná a cieľová cesta',
+                              badgeClass: 'border-[#107C10]/60 bg-[#107C10]/15 text-[#7CE87C]',
+                              placeholder: "napr. \\XboxGames\\No Man's Sky\\Content",
+                              hint: "Ak sa nájde hra pre Xbox, obsah balíčka sa nakopíruje priamo do zadanej koncovej zložky (napr. \\Content)."
+                            },
+                            ubisoft: {
+                              title: 'UBISOFT CONNECT – Kontrolná a cieľová cesta',
+                              badgeClass: 'border-[#0070ff]/60 bg-[#0070ff]/15 text-[#7ab5ff]',
+                              placeholder: "napr. \\Ubisoft Game Launcher\\games\\No Man's Sky",
+                              hint: "Obsah balíčka sa pri nájdení Ubisoft verzie nakopíruje do koncovej zložky tejto cesty."
+                            },
+                            epic: {
+                              title: 'EPIC GAMES – Kontrolná a cieľová cesta',
+                              badgeClass: 'border-[#525252] bg-[#262626]/40 text-[#E0E0E0]',
+                              placeholder: "napr. \\Epic Games\\NoMansSky",
+                              hint: "Obsah balíčka sa pri nájdení Epic verzie nakopíruje do koncovej zložky tejto cesty."
+                            },
+                            gog: {
+                              title: 'GOG GALAXY – Kontrolná a cieľová cesta',
+                              badgeClass: 'border-[#743b9c] bg-[#5c2f82]/25 text-[#d7b8f3]',
+                              placeholder: "napr. \\GOG Galaxy\\Games\\No Man's Sky",
+                              hint: "Obsah balíčka sa pri nájdení GOG verzie nakopíruje do koncovej zložky tejto cesty."
+                            },
+                            ea: {
+                              title: 'EA APP – Kontrolná a cieľová cesta',
+                              badgeClass: 'border-[#ff6b6b]/60 bg-[#ff4747]/15 text-[#ff9e9e]',
+                              placeholder: "napr. \\EA Games\\No Man's Sky",
+                              hint: "Obsah balíčka sa pri nájdení EA verzie nakopíruje do koncovej zložky tejto cesty."
+                            }
+                          };
+                          const cfg = meta[platformKey];
+                          return (
+                            <div key={platformKey} className={`p-2.5 rounded-md border ${cfg.badgeClass} space-y-2`}>
+                              <div className="text-[9px] font-bold uppercase tracking-wider flex items-center justify-between">
+                                <span>{cfg.title}</span>
+                              </div>
+                              {platformKey === 'steam' && (
+                                <div className="space-y-1">
+                                  <label className="block text-[9px] uppercase text-[#919B82] ml-0.5" title={t.steamAppIdTooltip}>
+                                    {t.steamAppIdInput}
+                                  </label>
+                                  <input 
+                                    type="text" 
+                                    value={steamAppId}
+                                    onChange={(e) => setSteamAppId(e.target.value)}
+                                    placeholder="napr. 275850 (voliteľné)"
+                                    className="w-full bg-[#0D120C] border border-[#273522] text-[#F5F7F2] rounded-[4px] px-2 py-1.5 text-xs focus:outline-none focus:border-[#66C0F4] transition-colors font-mono"
+                                  />
+                                </div>
+                              )}
+                              <div className="space-y-1">
+                                <label className="block text-[9px] uppercase text-[#919B82] ml-0.5">
+                                  Kontrolná a cieľová cesta ({platformKey.toUpperCase()})
+                                </label>
+                                <input 
+                                  type="text" 
+                                  value={platformPaths[platformKey] || ''}
+                                  onChange={(e) => updatePlatformPath(platformKey, e.target.value)}
+                                  placeholder={cfg.placeholder}
+                                  className="w-full bg-[#0D120C] border border-[#273522] text-[#F5F7F2] rounded-[4px] px-2 py-1.5 text-xs focus:outline-none focus:border-[#919B82] transition-colors font-mono"
+                                />
+                                <p className="text-[9px] text-[#919B82] leading-tight">
+                                  {cfg.hint} {!(platformPaths[platformKey] || '').trim() && `(Ak necháte prázdne, použije sa hlavná Overovacia Cesta: ${validationPath || '...'})`}
+                                </p>
+                              </div>
+                            </div>
+                          );
+                        })}
+                    </div>
+                  )}
+
+                  <div className="space-y-1 pt-2 border-t border-[#232F1E]">
+                    <label className="block text-[9px] uppercase text-[#919B82] ml-1" title={t.installRelativePathTooltip}>{t.installRelativePathInput}</label>
+                    <input 
+                      type="text" 
+                      value={installRelativePath}
+                      onChange={(e) => setInstallRelativePath(e.target.value)}
+                      placeholder="napr. Game\Content\Paks (nechajte prázdne pre koreň hry)"
+                      className="w-full bg-[#131A11] border border-[#3E4B37] text-[#F5F7F2] rounded-[4px] px-2.5 py-1.5 text-xs focus:outline-none focus:border-[#919B82] transition-colors font-mono"
+                    />
+                  </div>
+                </section>
+
+                {/* Post-install Tools & Extra File */}
+                <section className="bg-[#10160F] border border-[#273522] rounded-lg p-4 space-y-3 shrink-0 shadow-sm">
+                  <div className="flex items-center justify-between pb-2 border-b border-[#232F1E]">
+                    <span className="text-[11px] font-bold text-[#A4B599] uppercase tracking-wider">Nástroje a extra súbory</span>
+                    <span className="text-[9px] font-mono text-[#5A6D51]">POKROČILÉ</span>
+                  </div>
+
+                  <div className="p-2.5 border border-[#3E4B37] rounded bg-[#141D12]">
+                    <div className="flex items-center gap-2">
+                      <input 
+                        type="checkbox" 
+                        id="noobToolCheck"
+                        checked={useNoobTool} 
+                        onChange={(e) => setUseNoobTool(e.target.checked)} 
+                        className="accent-[#919B82] cursor-pointer"
+                      />
+                      <label htmlFor="noobToolCheck" className="text-[10px] uppercase text-[#C4D3BC] font-semibold cursor-pointer">Text Tool (Spustiť skript po inštalácii)</label>
+                    </div>
+                    {useNoobTool && (
+                      <div className="mt-2.5 space-y-2">
+                        <label className="block text-[9px] uppercase text-[#919B82] ml-1">Spustiteľný súbor alebo Python skript (.exe / .py / .bat / .ps1)</label>
+                        <input 
+                          type="text" 
+                          value={noobToolExecutable}
+                          onChange={(e) => setNoobToolExecutable(e.target.value)}
+                          placeholder="napr. build_slovak_fonts.py alebo Slovak\Once_Human_Slovak.exe"
+                          className="w-full bg-[#0D120C] border border-[#3E4B37] text-[#F5F7F2] rounded-[4px] px-2 py-1.5 text-xs focus:outline-none focus:border-[#919B82] transition-colors font-mono"
+                        />
+                        <p className="text-[9px] text-[#919B82] leading-tight">
+                          Ak zadáte <span className="text-[#F5F7F2] font-mono">.py</span> skript (napr. <span className="text-[#F5F7F2] font-mono">build_slovak_fonts.py</span>), inštalátor automaticky vyhľadá Python a spustí skript v cieľovom priečinku.
+                        </p>
+                        
+                        <div className="mt-3 pt-2.5 border-t border-[#3E4B37]/40 space-y-2">
+                          <div className="flex items-center gap-2">
+                            <input 
+                              type="checkbox" 
+                              id="postToolCheck"
+                              checked={usePostTool} 
+                              onChange={(e) => setUsePostTool(e.target.checked)} 
+                              className="accent-[#919B82] cursor-pointer"
+                            />
+                            <label htmlFor="postToolCheck" className="text-[10px] text-[#919B82] font-semibold cursor-pointer leading-tight">
+                              Po dokončení nástroja nakopírovať ďalšie súbory (napr. upravené fonty)
+                            </label>
+                          </div>
+                          
+                          {usePostTool && (
+                            <div className="pl-5 space-y-2.5 mt-1">
+                              <div className="space-y-1">
+                                <label className="block text-[9px] uppercase text-[#919B82]">
+                                  Názov súboru alebo zložky v Assets
+                                </label>
+                                <input 
+                                  type="text" 
+                                  value={postToolFolder}
+                                  onChange={(e) => setPostToolFolder(e.target.value)}
+                                  placeholder="napr. PostToolFiles alebo Slovak\MyFont.ttf"
+                                  className="w-full bg-[#0D120C] border border-[#3E4B37] text-[#F5F7F2] rounded-[4px] px-2 py-1.5 text-xs focus:outline-none focus:border-[#919B82] transition-colors font-mono"
+                                />
+                              </div>
+                              <div className="flex items-center gap-2">
+                                <input 
+                                  type="checkbox" 
+                                  id="promptPostToolCheck"
+                                  checked={promptPostTool} 
+                                  onChange={(e) => setPromptPostTool(e.target.checked)} 
+                                  className="accent-[#919B82] cursor-pointer"
+                                />
+                                <label htmlFor="promptPostToolCheck" className="text-[9px] text-[#919B82] cursor-pointer leading-tight">
+                                  Zobraziť výzvu a čakať na potvrdenie pred kopírovaním
+                                </label>
+                              </div>
+                            </div>
+                          )}
+                        </div>
+                      </div>
+                    )}
+                  </div>
+
+                  <div className="p-2.5 border border-[#3E4B37] rounded bg-[#141D12]">
+                    <div className="flex items-center gap-2">
+                      <input 
+                        type="checkbox" 
+                        id="extraFileCheck"
+                        checked={useExtraFile} 
+                        onChange={(e) => setUseExtraFile(e.target.checked)} 
+                        className="accent-[#919B82] cursor-pointer"
+                      />
+                      <label htmlFor="extraFileCheck" className="text-[10px] uppercase text-[#C4D3BC] font-semibold cursor-pointer">Kopírovať ďalší súbor inam (napr. .ini)</label>
+                    </div>
+                    {useExtraFile && (
+                      <div className="mt-2.5 space-y-2">
+                        <div>
+                          <label className="block text-[9px] uppercase text-[#919B82] ml-1">Názov súboru z prekladu</label>
+                          <input 
+                            type="text" 
+                            value={extraFileName}
+                            onChange={(e) => setExtraFileName(e.target.value)}
+                            placeholder="napr. StarfieldCustom.ini"
+                            className="w-full bg-[#0D120C] border border-[#3E4B37] text-[#F5F7F2] rounded-[4px] px-2 py-1.5 text-xs focus:outline-none focus:border-[#919B82] transition-colors font-mono"
+                          />
+                        </div>
+                        <div>
+                          <label className="block text-[9px] uppercase text-[#919B82] ml-1">Cieľová zložka ({'{DOCUMENTS}'} alebo {'{USER_HOME}'})</label>
+                          <input 
+                            type="text" 
+                            value={extraFileDest}
+                            onChange={(e) => setExtraFileDest(e.target.value)}
+                            placeholder="napr. {DOCUMENTS}\My Games\Starfield"
+                            className="w-full bg-[#0D120C] border border-[#3E4B37] text-[#F5F7F2] rounded-[4px] px-2 py-1.5 text-xs focus:outline-none focus:border-[#919B82] transition-colors font-mono"
+                          />
+                        </div>
+                      </div>
+                    )}
+                  </div>
+                </section>
+              </>
             )}
 
-            {usePostTool && (
-              <div className="mt-4 pt-3 border-t border-[#3E4B37]/30">
-                <div className="text-[11px] font-bold text-[#919B82] uppercase tracking-wider mb-2 flex items-center justify-between">
-                  <span>Dodatočné súbory (po Text Tool)</span>
-                </div>
-                <div className="space-y-3 mb-3">
-                  <input 
-                    type="file" 
-                    multiple
-                    className="hidden" 
-                    ref={postToolFilesInputRef} 
-                    onChange={handlePostToolFilesChange}
-                  />
-                  <input 
-                    type="file" 
-                    webkitdirectory=""
-                    multiple
-                    className="hidden" 
-                    ref={postToolFolderInputRef} 
-                    onChange={handlePostToolFolderChange}
-                  />
-                  
+            {/* TAB 4: SÚBORY PREKLADU */}
+            {activeSidebarTab === 'files' && (
+              <>
+                <section className="bg-[#10160F] border border-[#273522] rounded-lg p-4 space-y-3 shrink-0 shadow-sm">
+                  <div className="flex items-center justify-between pb-2 border-b border-[#232F1E]">
+                    <span className="text-[11px] font-bold text-[#A4B599] uppercase tracking-wider">Súbory prekladu (Assets)</span>
+                    <span className="text-[9px] font-mono text-[#8FA185]">{translationFiles.length} súborov</span>
+                  </div>
+
                   <div 
-                    onDragEnter={handlePostToolDrag}
-                    onDragOver={handlePostToolDrag}
-                    onDragLeave={handlePostToolDrag}
-                    onDrop={(e) => { handlePostToolDrop(e); if(showValidationErrors) setShowValidationErrors(false); }}
-                    onClick={() => postToolFilesInputRef.current?.click()}
-                    className={`border border-dashed rounded-md p-5 text-center transition-all cursor-pointer flex flex-col items-center justify-center gap-1.5 ${
-                      isPostToolDragActive 
+                    onDragEnter={handleDrag}
+                    onDragOver={handleDrag}
+                    onDragLeave={handleDrag}
+                    onDrop={(e) => { handleDrop(e); if(showValidationErrors) setShowValidationErrors(false); }}
+                    onClick={() => filesInputRef.current?.click()}
+                    className={`border border-dashed rounded-md p-6 text-center transition-all cursor-pointer flex flex-col items-center justify-center gap-2 ${
+                      isDragActive 
                         ? "border-[#919B82] bg-[#3E4B37]/20 text-[#F5F7F2]" 
-                        : "border-[#3E4B37] bg-[#131A11]/40 text-[#919B82] hover:bg-[#3E4B37]/10 hover:border-[#919B82]"
+                        : showValidationErrors && translationFiles.length === 0
+                          ? "border-red-500 bg-red-500/10 text-red-400"
+                          : "border-[#3E4B37] bg-[#131A11]/50 text-[#919B82] hover:bg-[#3E4B37]/15 hover:border-[#919B82]"
                     }`}
                   >
-                    <FolderOpen className="w-6 h-6 opacity-75 text-[#919B82]" />
+                    <FolderOpen className="w-7 h-7 opacity-80 text-[#919B82]" />
                     <span className="text-[11px] font-semibold tracking-wide">
-                      {isPostToolDragActive ? t.dragAndDropActive : t.dragAndDropZone}
+                      {isDragActive ? t.dragAndDropActive : t.dragAndDropZone}
                     </span>
                   </div>
 
                   <div className="flex gap-2">
                     <button 
-                      onClick={(e) => { e.stopPropagation(); postToolFilesInputRef.current?.click(); }}
-                      className="flex-1 bg-transparent border border-[#3E4B37] text-[#919B82] rounded-[4px] py-1.5 text-[10px] lg:text-[11px] font-semibold cursor-pointer hover:bg-[#3E4B37]/20 transition-colors truncate px-2"
+                      type="button"
+                      onClick={(e) => { e.stopPropagation(); filesInputRef.current?.click(); }}
+                      className="flex-1 bg-[#162014] border border-[#3E4B37] text-[#D7E4D0] rounded-md py-1.5 text-[11px] font-semibold cursor-pointer hover:bg-[#23321F] transition-colors truncate px-2"
                     >
                       {t.addFilesBtn}
                     </button>
                     <button 
-                      onClick={(e) => { e.stopPropagation(); postToolFolderInputRef.current?.click(); }}
-                      className="flex-1 bg-transparent border border-[#3E4B37] text-[#919B82] rounded-[4px] py-1.5 text-[10px] lg:text-[11px] font-semibold cursor-pointer hover:bg-[#3E4B37]/20 transition-colors truncate px-2"
+                      type="button"
+                      onClick={(e) => { e.stopPropagation(); folderInputRef.current?.click(); }}
+                      className="flex-1 bg-[#162014] border border-[#3E4B37] text-[#D7E4D0] rounded-md py-1.5 text-[11px] font-semibold cursor-pointer hover:bg-[#23321F] transition-colors truncate px-2"
                     >
                       {t.addFolderBtn}
                     </button>
                   </div>
-                </div>
 
-                {postToolFiles.length > 0 && (
-                  <FileList 
-                    files={postToolFiles} 
-                    onRemove={handleRemovePostToolFile} 
-                    onClearAll={() => setPostToolFiles([])} 
-                  />
-                )}
-              </div>
-            )}
-                    </div>
-                  </motion.div>
-                )}
-              </AnimatePresence>
-          </section>
-
-          {/* EFFECTS SECTION (10+ Modern Visual & Audio Effects) */}
-          <section className="border-b border-[#3E4B37]/20">
-            <button
-              type="button"
-              onClick={() => setIsEffectsExpanded(!isEffectsExpanded)}
-              className="w-full px-4 py-3 flex items-center justify-between text-[11px] font-bold text-[#919B82] hover:text-[#F5F7F2] hover:bg-[#3E4B37]/10 uppercase tracking-wider transition-colors cursor-pointer"
-            >
-              <div className="flex items-center gap-2">
-                <Sparkles size={13} className="text-[#919B82]" />
-                <span>{t.effectsSectionTitle}</span>
-              </div>
-              <motion.div
-                animate={{ rotate: isEffectsExpanded ? 180 : 0 }}
-                transition={{ duration: 0.2, ease: "easeInOut" }}
-              >
-                <ChevronDown size={14} />
-              </motion.div>
-            </button>
-            <AnimatePresence initial={false}>
-              {isEffectsExpanded && (
-                <motion.div
-                  initial={{ height: 0, opacity: 0 }}
-                  animate={{ height: "auto", opacity: 1 }}
-                  exit={{ height: 0, opacity: 0 }}
-                  transition={{ duration: 0.3, ease: "easeInOut" }}
-                  className="overflow-hidden"
-                >
-                  <div className="px-4 pb-4 pt-2 border-t border-[#3E4B37]/20">
-                    <EffectsSection
-                      effects={installerEffects}
-                      onChange={handleEffectsChange}
-                      t={t}
+                  {translationFiles.length > 0 && (
+                    <FileList 
+                      files={translationFiles} 
+                      onRemove={handleRemoveFile} 
+                      onClearAll={() => setTranslationFiles([])} 
                     />
+                  )}
+
+                  {usePostTool && (
+                    <div className="mt-4 pt-3 border-t border-[#3E4B37]/30 space-y-2.5">
+                      <div className="text-[11px] font-bold text-[#919B82] uppercase tracking-wider flex items-center justify-between">
+                        <span>Dodatočné súbory (po Text Tool)</span>
+                        <span className="text-[9px] font-mono">{postToolFiles.length}</span>
+                      </div>
+                      <div 
+                        onDragEnter={handlePostToolDrag}
+                        onDragOver={handlePostToolDrag}
+                        onDragLeave={handlePostToolDrag}
+                        onDrop={(e) => { handlePostToolDrop(e); if(showValidationErrors) setShowValidationErrors(false); }}
+                        onClick={() => postToolFilesInputRef.current?.click()}
+                        className={`border border-dashed rounded-md p-4 text-center transition-all cursor-pointer flex flex-col items-center justify-center gap-1.5 ${
+                          isPostToolDragActive 
+                            ? "border-[#919B82] bg-[#3E4B37]/20 text-[#F5F7F2]" 
+                            : "border-[#3E4B37] bg-[#131A11]/40 text-[#919B82] hover:bg-[#3E4B37]/10 hover:border-[#919B82]"
+                        }`}
+                      >
+                        <FolderOpen className="w-5 h-5 opacity-75 text-[#919B82]" />
+                        <span className="text-[11px] font-semibold tracking-wide">
+                          {isPostToolDragActive ? t.dragAndDropActive : t.dragAndDropZone}
+                        </span>
+                      </div>
+
+                      <div className="flex gap-2">
+                        <button 
+                          type="button"
+                          onClick={(e) => { e.stopPropagation(); postToolFilesInputRef.current?.click(); }}
+                          className="flex-1 bg-transparent border border-[#3E4B37] text-[#919B82] rounded-[4px] py-1.5 text-[10px] font-semibold cursor-pointer hover:bg-[#3E4B37]/20 transition-colors truncate px-2"
+                        >
+                          {t.addFilesBtn}
+                        </button>
+                        <button 
+                          type="button"
+                          onClick={(e) => { e.stopPropagation(); postToolFolderInputRef.current?.click(); }}
+                          className="flex-1 bg-transparent border border-[#3E4B37] text-[#919B82] rounded-[4px] py-1.5 text-[10px] font-semibold cursor-pointer hover:bg-[#3E4B37]/20 transition-colors truncate px-2"
+                        >
+                          {t.addFolderBtn}
+                        </button>
+                      </div>
+
+                      {postToolFiles.length > 0 && (
+                        <FileList 
+                          files={postToolFiles} 
+                          onRemove={handleRemovePostToolFile} 
+                          onClearAll={() => setPostToolFiles([])} 
+                        />
+                      )}
+                    </div>
+                  )}
+                </section>
+
+                {/* Readiness Checklist */}
+                <section className="bg-[#0D120C] border border-[#232F1E] rounded-lg p-3.5 space-y-2 shrink-0">
+                  <div className="text-[10px] font-bold uppercase tracking-wider text-[#8FA185]">Kontrola pred exportom</div>
+                  <div className="grid grid-cols-2 gap-1.5 text-[10px]">
+                    <div className={`px-2 py-1 rounded border flex items-center gap-1.5 ${gameName && author && translationVersion && gameVersion ? 'bg-emerald-950/30 border-emerald-800/50 text-emerald-300' : 'bg-red-950/20 border-red-900/40 text-red-300'}`}>
+                      <span>{gameName && author && translationVersion && gameVersion ? '✓' : '•'}</span>
+                      <span>Údaje projektu</span>
+                    </div>
+                    <div className={`px-2 py-1 rounded border flex items-center gap-1.5 ${(validationPath.trim() || selectedPlatforms.some(p => (platformPaths[p] || '').trim())) ? 'bg-emerald-950/30 border-emerald-800/50 text-emerald-300' : 'bg-red-950/20 border-red-900/40 text-red-300'}`}>
+                      <span>{(validationPath.trim() || selectedPlatforms.some(p => (platformPaths[p] || '').trim())) ? '✓' : '•'}</span>
+                      <span>Overovacia cesta</span>
+                    </div>
+                    <div className={`px-2 py-1 rounded border flex items-center gap-1.5 ${translationFiles.length > 0 ? 'bg-emerald-950/30 border-emerald-800/50 text-emerald-300' : 'bg-red-950/20 border-red-900/40 text-red-300'}`}>
+                      <span>{translationFiles.length > 0 ? '✓' : '•'}</span>
+                      <span>Súbory ({translationFiles.length})</span>
+                    </div>
+                    <div className={`px-2 py-1 rounded border flex items-center gap-1.5 ${bannerPreview ? 'bg-emerald-950/30 border-emerald-800/50 text-emerald-300' : 'bg-[#141C12] border-[#273522] text-[#7F9275]'}`}>
+                      <span>{bannerPreview ? '✓' : '○'}</span>
+                      <span>Banner {bannerPreview ? 'načítaný' : '(voliteľný)'}</span>
+                    </div>
                   </div>
-                </motion.div>
-              )}
-            </AnimatePresence>
-          </section>
+                </section>
+              </>
+            )}
           </div>
 
           <div className="p-4 md:px-5 md:py-4 border-t border-[#273522]/80 shrink-0 bg-[#0A0E0A]/95 backdrop-blur-md">
@@ -4323,420 +4528,555 @@ if %ERRORLEVEL% neq 0 (
           </div>
         </aside>
         
-        {/* RIGHT: Mockup Preview */}
-        <section className="bg-[#090C08] relative flex items-center justify-center p-4 lg:p-12 overflow-hidden flex-1 z-0 min-h-[600px] lg:min-h-0">
-          <div className="absolute top-8 left-10 hidden md:flex items-center gap-2 z-30">
-            <span className="text-[10px] uppercase tracking-widest text-[#3E4B37] font-bold mr-2">Live Preview</span>
-            {[1, 2, 3, 4].map(step => {
-              if (step === 3 && !enableThankYouModule) return null;
-              if (step === 4 && (!enableThankYouModule || (!qrCodePreview && !iban))) return null;
-              return (
-                <button 
-                  key={step}
-                  onClick={() => setPreviewStep(step as any)}
-                  className={`px-2 py-1 text-[9px] uppercase font-bold tracking-wider rounded border cursor-pointer transition-colors ${previewStep === step ? 'bg-[#3E4B37] text-white border-[#3E4B37]' : 'bg-transparent text-[#919B82] border-[#3E4B37]/50 hover:border-[#919B82]'}`}
-                >
-                  Krok {step}
-                </button>
-              )
-            })}
-          </div>
-          
-          <div className="w-full lg:w-[540px] h-auto lg:h-[460px] rounded-[12px] overflow-hidden shadow-[0_25px_50px_-12px_rgba(0,0,0,0.7)] border border-white/5 flex flex-col scale-90 sm:scale-100 transition-transform origin-center relative" style={{ backgroundColor: colorBg }}>
-            
-            {/* Full Window Background */}
-            {fullWindowBackground && (
-              <div className="absolute inset-0 z-0">
-                {bannerPreview && !bannerLoadError ? (
-                  <img
-                    src={bannerPreview}
-                    alt="Full Banner"
-                    className="w-full h-full object-cover"
-                    style={{ objectPosition: `${bannerPosition.x}% ${bannerPosition.y}%` }}
-                    onError={() => setBannerLoadError(true)}
-                  />
-                ) : (
-                  <div className="w-full h-full bg-gradient-to-br from-[#1A2416] to-[#3E4B37] flex items-center justify-center">
-                    {bannerLoadError && <span className="text-[#F5F7F2]/30 uppercase text-[10px] md:text-xs tracking-widest bg-black/20 px-3 py-1.5 md:px-4 md:py-2 rounded font-bold">⚠️ Chyba obrázka</span>}
-                  </div>
-                )}
-              </div>
-            )}
-            
-            {/* Top Gradient Overlay */}
-            {fullWindowBackground ? (
-              <div className="absolute inset-0 z-10 pointer-events-none" style={{ background: `linear-gradient(to bottom, ${colorBg}00, ${colorBg}ED 60%, ${colorBg}ED)` }}></div>
-            ) : (
-              <div className="absolute top-0 left-0 right-0 h-[120px] lg:h-[140px] z-10 pointer-events-none" style={{ background: `linear-gradient(to bottom, ${colorBg}00, ${colorBg})` }}></div>
-            )}
-
-            <button className="absolute top-3 right-3 w-[30px] h-[30px] flex items-center justify-center bg-black/25 hover:bg-black/60 border-none rounded-sm z-30 transition-all hover:scale-105 font-bold text-sm cursor-pointer" style={{ color: colorTextButton }}>
-              ✕
-            </button>
-            
-            {/* Banner Content (only if not full window) */}
-            <div className="h-[120px] lg:h-[140px] w-full shrink-0 relative z-20">
-              {!fullWindowBackground && (
-                <div className="w-full h-full bg-gradient-to-br from-[#1A2416] to-[#3E4B37] flex items-center justify-center overflow-hidden">
-                  {bannerPreview && !bannerLoadError ? (
-                    <img
-                      src={bannerPreview}
-                      alt="Banner"
-                      className="w-full h-full object-cover"
-                      style={{ objectPosition: `${bannerPosition.x}% ${bannerPosition.y}%` }}
-                      onError={() => setBannerLoadError(true)}
-                    />
-                  ) : (
-                    <div className="flex flex-col items-center justify-center h-full relative z-10 w-full px-4 text-center">
-                      {bannerLoadError && <span className="text-[#F5F7F2]/30 uppercase text-[9px] tracking-widest bg-black/20 px-2 py-1 rounded mb-1 font-bold">⚠️ Chyba obrázka</span>}
-                      <h3 className="text-xl lg:text-2xl font-serif italic text-[#F5F7F2] truncate w-full">{gameName || 'Nová Hra'}</h3>
-                      <p className="text-[8px] lg:text-[10px] uppercase tracking-[0.3em] opacity-80 mt-1 lg:mt-2 text-[#F5F7F2]">Slovenský Preklad</p>
-                    </div>
-                  )}
-                </div>
-              )}
+        {/* RIGHT: Live Preview & Code Inspector Workspace */}
+        <section
+          className={`relative flex flex-col overflow-hidden flex-1 z-0 min-h-[600px] lg:min-h-0 transition-colors ${
+            rightPanelMode === 'preview' && previewBackdrop === 'desktop'
+              ? 'bg-gradient-to-br from-[#0F1B2E] via-[#131F30] to-[#0B111C]'
+              : 'bg-[#090C08]'
+          }`}
+        >
+          {/* Top Studio Preview Toolbar */}
+          <div className="px-4 md:px-6 py-2.5 border-b border-[#232F1E]/80 bg-[#0B0F0A]/90 backdrop-blur-md flex flex-wrap items-center justify-between gap-2 z-30 shrink-0">
+            {/* Mode Switcher: GUI Preview vs Install.ps1 Code Viewer */}
+            <div className="flex items-center bg-[#121810] border border-[#2B3925] rounded-md p-0.5">
+              <button
+                type="button"
+                onClick={() => setRightPanelMode('preview')}
+                className={`px-2.5 py-1 rounded text-[10px] font-bold uppercase tracking-wider flex items-center gap-1.5 transition-all cursor-pointer ${
+                  rightPanelMode === 'preview'
+                    ? 'bg-[#3E4B37] text-white shadow-sm'
+                    : 'text-[#8FA185] hover:text-[#F5F7F2]'
+                }`}
+              >
+                <Eye size={12} />
+                <span>Náhľad GUI</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => setRightPanelMode('code')}
+                className={`px-2.5 py-1 rounded text-[10px] font-bold uppercase tracking-wider flex items-center gap-1.5 transition-all cursor-pointer ${
+                  rightPanelMode === 'code'
+                    ? 'bg-[#3E4B37] text-white shadow-sm'
+                    : 'text-[#8FA185] hover:text-[#F5F7F2]'
+                }`}
+              >
+                <Code2 size={12} />
+                <span>Kód Install.ps1</span>
+              </button>
             </div>
-            
-            {/* Content */}
-            <div className="flex-1 px-6 py-5 lg:px-[30px] lg:py-[20px] flex flex-col z-20 relative bg-transparent">
-              <div className="flex justify-between items-start mb-3 lg:mb-4">
-                <div className="space-y-1 overflow-hidden pr-2">
-                  <h4 className="text-base lg:text-lg font-light truncate w-full" style={{ color: colorTextTitle }}>Inštalácia Prekladu: {gameName || 'Nová Hra'}</h4>
-                  <p className="text-[11px] lg:text-xs truncate w-full flex gap-1" style={{ color: textColorSecondary }}>
-                    <span>Autor:</span>
-                    {authorLink ? (
-                      <a href={authorLink} target="_blank" rel="noopener noreferrer" className="underline hover:opacity-80 truncate" style={{ color: colorTextLink }}>
-                        {author || 'Flego'}
-                      </a>
-                    ) : (
-                      <span className="truncate" style={{ color: textColorMain }}>{author || 'Flego'}</span>
-                    )}
-                  </p>
-                  <p className="text-[11px] lg:text-xs truncate w-full" style={{ color: textColorSecondary }}>Pre verziu hry: {gameVersion}</p>
-                  <a href={translationLink} target="_blank" rel="noopener noreferrer" className="text-[11px] lg:text-xs underline inline-block mt-1 truncate max-w-full hover:opacity-80 transition-opacity" style={{ color: colorTextLink }}>
-                    {t.previewTranslationHelp}
-                  </a>
-                  <div className="flex flex-row items-center gap-3 mt-1 overflow-hidden w-full">
-                    {supportText && qrCodePreview && (
-                      <button 
-                        onClick={() => setShowSupportQrMockup(true)}
-                        className="text-[10px] lg:text-[11px] underline shrink-0 text-left truncate hover:opacity-80 transition-opacity" 
-                        style={{ color: colorTextLink }}
-                      >
-                        {supportText}
-                      </button>
-                    )}
-                    {changelog && (
-                      <button 
-                        onClick={() => setShowChangelogMockup(true)}
-                        className="text-[10px] lg:text-[11px] underline shrink-0 text-left truncate hover:opacity-80 transition-opacity" 
-                        style={{ color: colorTextLink }}
-                      >
-                        {t.previewShowNews}
-                      </button>
-                    )}
-                  </div>
-                </div>
-                <div className="text-right shrink-0 flex flex-col items-end gap-1.5 max-w-[190px]">
-                  <span className="text-[9px] lg:text-[10px] px-2 py-1 rounded border" style={{ color: colorTextBadge, backgroundColor: `${colorAccent}4C`, borderColor: colorAccent }}>{translationVersion || 'v1.0.0'}</span>
-                  <div className="flex flex-wrap justify-end gap-1">
-                    {selectedPlatforms.includes('steam') && (
-                      <span className="text-[8px] lg:text-[9px] px-2 py-0.5 rounded border font-bold bg-[#1A2B3C] text-[#66C0F4] border-[#2A475E]">STEAM</span>
-                    )}
-                    {selectedPlatforms.includes('xbox') && (
-                      <span className="text-[8px] lg:text-[9px] px-2 py-0.5 rounded border font-bold bg-[#107C10] text-white border-[#0A5B0A]">XBOX</span>
-                    )}
-                    {selectedPlatforms.includes('ubisoft') && (
-                      <span className="text-[8px] lg:text-[9px] px-2 py-0.5 rounded border font-bold bg-[#0070ff] text-white border-[#0080ff]">UBISOFT</span>
-                    )}
-                    {selectedPlatforms.includes('epic') && (
-                      <span className="text-[8px] lg:text-[9px] px-2 py-0.5 rounded border font-bold bg-[#2a2a2a] text-white border-[#3f3f3f]">EPIC</span>
-                    )}
-                    {selectedPlatforms.includes('gog') && (
-                      <span className="text-[8px] lg:text-[9px] px-2 py-0.5 rounded border font-bold bg-[#5c2f82] text-white border-[#743b9c]">GOG</span>
-                    )}
-                    {selectedPlatforms.includes('ea') && (
-                      <span className="text-[8px] lg:text-[9px] px-2 py-0.5 rounded border font-bold bg-[#ff4747] text-white border-[#ff6b6b]">EA</span>
-                    )}
-                    {useNoobTool && (
-                      <span className="text-[8px] lg:text-[9px] px-2 py-0.5 rounded border font-bold bg-[#4A154B] text-white border-[#8A258C]">Text Tool</span>
-                    )}
-                  </div>
-                </div>
-              </div>
-              
-              <div className="my-1 lg:my-2">
-                <div className="flex items-baseline gap-2 mb-1">
-                  <p className="text-[11px] lg:text-xs" style={{ color: textColorSecondary }}>{t.previewGamePath}</p>
-                  <span className="text-[10px] text-[#4A5A40] italic truncate flex-1">
-                    ({t.previewValidation}: {
-                      selectedPlatforms.length > 0
-                        ? (['steam', 'xbox', 'ubisoft', 'epic', 'gog', 'ea'] as PlatformType[])
-                            .filter(p => selectedPlatforms.includes(p))
-                            .map(p => (platformPaths[p] || '').trim() || validationPath)
-                            .filter(Boolean)
-                            .join(' | ')
-                        : validationPath
-                    })
-                  </span>
-                </div>
-                <div className="flex gap-2.5 items-center">
-                  <div className="flex-1 border px-2 h-8 text-[11px] lg:text-xs flex items-center" style={{ color: textColorMain, backgroundColor: colorSurface, borderColor: `${colorAccent}4C` }}>
-                    
-                  </div>
-                  <EffectButton
-                    effects={installerEffects}
-                    isPrimary={false}
-                    accentColor={colorAccent}
-                    surfaceColor={colorSurface}
-                    textColor={colorTextButton}
-                    className="w-[100px] h-8 text-[11px] shrink-0 rounded-sm border"
-                  >
-                    {t.previewBrowse}
-                  </EffectButton>
-                </div>
-              </div>
-              
-              <div className="mt-auto space-y-3 lg:space-y-[15px]">
-                <div className="space-y-[5px]">
-                  <div className="flex justify-between text-[9px] lg:text-[10px]" style={{ color: textColorSecondary }}>
-                    <span>{previewStep === 2 ? 'Nainštalované' : 'Pripravený na inštaláciu'}</span>
-                    <span>{previewStep === 2 ? '100%' : '0%'}</span>
-                  </div>
-                  <div className="h-[6px]" style={{ backgroundColor: colorSurface }}>
-                    <div className={`h-full ${previewStep === 2 ? 'w-full' : 'w-0'}`} style={{ backgroundColor: colorAccent }}></div>
-                  </div>
-                </div>
-                <div className="flex gap-[10px] justify-end pb-1 lg:pb-0">
-                  <EffectButton
-                    effects={installerEffects}
-                    isPrimary={false}
-                    accentColor={colorAccent}
-                    surfaceColor={colorSurface}
-                    textColor={colorTextButton}
-                    className={`w-[100px] h-8 text-[11px] lg:text-xs rounded-sm border ${previewStep === 2 ? 'opacity-50 pointer-events-none' : ''}`}
-                  >
-                    {t.previewClose}
-                  </EffectButton>
-                  <EffectButton
-                    effects={installerEffects}
-                    isPrimary={true}
-                    accentColor={colorAccent}
-                    surfaceColor={colorSurface}
-                    textColor={colorTextButtonPrimary}
-                    shakeTrigger={shakePreviewTrigger}
+
+            {/* Interactive Preview Steps */}
+            {rightPanelMode === 'preview' && (
+              <div className="flex flex-wrap items-center gap-1.5">
+                {[
+                  { id: 1 as const, label: 'Inštalácia' },
+                  { id: 'update' as const, label: 'Aktualizácia' },
+                  { id: 2 as const, label: 'Hotovo' },
+                  ...(enableThankYouModule ? [{ id: 3 as const, label: 'Poďakovanie' }] : []),
+                  ...(enableThankYouModule && (qrCodePreview || iban) ? [{ id: 4 as const, label: 'Podpora' }] : []),
+                ].map((step) => (
+                  <button
+                    key={String(step.id)}
+                    type="button"
                     onClick={() => {
-                      if (previewStep === 1) {
-                        setPreviewStep(2);
-                        if (installerEffects.successParticleBurst) {
-                          setPreviewBurstActive(true);
-                          setTimeout(() => setPreviewBurstActive(false), 1400);
-                        }
-                      } else if (previewStep === 2) {
-                        // Reset to step 1 or test shake
-                        setShakePreviewTrigger(true);
-                        setTimeout(() => setShakePreviewTrigger(false), 400);
+                      setPreviewStep(step.id);
+                      if (step.id === 2 && installerEffects.successParticleBurst) {
+                        setPreviewBurstActive(true);
+                        setTimeout(() => setPreviewBurstActive(false), 1400);
                       }
                     }}
-                    className="w-[140px] h-8 text-[11px] lg:text-xs font-bold rounded-sm border"
+                    className={`px-2.5 py-1 text-[9px] uppercase font-bold tracking-wider rounded border cursor-pointer transition-colors ${
+                      previewStep === step.id
+                        ? 'bg-[#3E4B37] text-white border-[#5C7351]'
+                        : 'bg-[#10160F] text-[#919B82] border-[#2C3A26] hover:border-[#6C855E] hover:text-[#F5F7F2]'
+                    }`}
                   >
-                    {previewStep === 2 ? 'HOTOVO' : t.previewInstall}
-                  </EffectButton>
-                </div>
+                    {step.label}
+                  </button>
+                ))}
               </div>
-            </div>
-
-            {/* Particle Burst Overlay */}
-            {installerEffects.successParticleBurst && (
-              <ParticleBurst active={previewBurstActive} accentColor={colorAccent} />
             )}
 
-            {/* Thank You Mockup (Step 3) */}
-            {(previewStep === 3 || previewStep === 4) && enableThankYouModule && (
-              <div className="absolute inset-0 z-40 p-6 lg:p-10 flex flex-col justify-center" style={{ backgroundColor: `${colorBg}F2` }}>
-                  <h3 className="text-xl lg:text-2xl font-bold mb-4" style={{ color: colorTextTitle }}>{gameName || 'Nová Hra'}</h3>
-                  <div className="flex-1 overflow-y-auto mb-4 custom-scrollbar pr-2">
-                    <p className="text-[12px] lg:text-sm leading-relaxed whitespace-pre-wrap" style={{ color: textColorSecondary }}>
-                      {thankYouText}
-                    </p>
-                  </div>
-                  <div className="flex gap-4 justify-between pt-4 mt-auto border-t" style={{ borderColor: `${colorAccent}4C` }}>
-                    <EffectButton
-                      effects={installerEffects}
-                      isPrimary={false}
-                      accentColor={colorAccent}
-                      surfaceColor={colorSurface}
-                      textColor={colorTextButton}
-                      onClick={() => setPreviewStep(1)}
-                      className="flex-1 h-[36px] lg:h-10 text-[10px] lg:text-[11px] rounded border"
-                    >
-                      {(t as any).thankYouBtnClose}
-                    </EffectButton>
-                    {(qrCodePreview || iban) && (
-                      <EffectButton
-                        effects={installerEffects}
-                        isPrimary={true}
-                        accentColor={colorAccent}
-                        surfaceColor={colorSurface}
-                        textColor={colorTextButtonPrimary}
-                        onClick={() => setPreviewStep(4)}
-                        className="flex-1 h-[36px] lg:h-10 text-[10px] lg:text-[11px] font-bold rounded border"
-                      >
-                        {(t as any).thankYouBtnSupport}
-                      </EffectButton>
+            {/* Quick Backdrop & Animation Test Controls */}
+            {rightPanelMode === 'preview' && (
+              <div className="hidden sm:flex items-center gap-1.5">
+                <button
+                  type="button"
+                  onClick={() => setPreviewBackdrop(prev => prev === 'studio' ? 'desktop' : 'studio')}
+                  className={`px-2 py-1 text-[9px] uppercase font-bold tracking-wider rounded border flex items-center gap-1 transition-colors cursor-pointer ${
+                    previewBackdrop === 'desktop'
+                      ? 'bg-[#1E3352] text-[#B7D5FF] border-[#385E94]'
+                      : 'bg-[#10160F] text-[#8FA185] border-[#2C3A26] hover:border-[#6C855E]'
+                  }`}
+                  title="Prepnúť pozadie medzi Štúdiom a simulovanou plochou Windows"
+                >
+                  <Monitor size={11} />
+                  <span>{previewBackdrop === 'desktop' ? 'Plocha' : 'Štúdio'}</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setShakePreviewTrigger(true);
+                    setTimeout(() => setShakePreviewTrigger(false), 420);
+                  }}
+                  className="px-2 py-1 text-[9px] uppercase font-bold tracking-wider rounded border bg-[#10160F] text-[#8FA185] border-[#2C3A26] hover:border-[#6C855E] hover:text-[#F5F7F2] transition-colors cursor-pointer"
+                  title="Otestovať animáciu chyby (Shake)"
+                >
+                  Shake
+                </button>
+              </div>
+            )}
+          </div>
+
+          {/* Workspace Body */}
+          <div className="flex-1 relative flex items-center justify-center p-4 lg:p-8 overflow-auto">
+            {rightPanelMode === 'code' ? (
+              <CodeViewerPanel
+                scriptContent={generatePowerShellScript(installerEffects)}
+                gameName={gameName}
+              />
+            ) : (
+              <>
+                <div className="w-full lg:w-[540px] h-auto lg:h-[460px] rounded-[12px] overflow-hidden shadow-[0_28px_60px_-12px_rgba(0,0,0,0.8)] border border-white/10 flex flex-col scale-90 sm:scale-100 transition-transform origin-center relative" style={{ backgroundColor: colorBg }}>
+            
+                  {/* Full Window Background */}
+                  {fullWindowBackground && (
+                    <div className="absolute inset-0 z-0">
+                      {bannerPreview && !bannerLoadError ? (
+                        <img
+                          src={bannerPreview}
+                          alt="Full Banner"
+                          className="w-full h-full object-cover"
+                          style={{ objectPosition: `${bannerPosition.x}% ${bannerPosition.y}%` }}
+                          onError={() => setBannerLoadError(true)}
+                        />
+                      ) : (
+                        <div className="w-full h-full bg-gradient-to-br from-[#1A2416] to-[#3E4B37] flex items-center justify-center">
+                          {bannerLoadError && <span className="text-[#F5F7F2]/30 uppercase text-[10px] md:text-xs tracking-widest bg-black/20 px-3 py-1.5 md:px-4 md:py-2 rounded font-bold">⚠️ Chyba obrázka</span>}
+                        </div>
+                      )}
+                    </div>
+                  )}
+                  
+                  {/* Top Gradient Overlay */}
+                  {fullWindowBackground ? (
+                    <div className="absolute inset-0 z-10 pointer-events-none" style={{ background: `linear-gradient(to bottom, ${colorBg}00, ${colorBg}ED 60%, ${colorBg}ED)` }}></div>
+                  ) : (
+                    <div className="absolute top-0 left-0 right-0 h-[120px] lg:h-[140px] z-10 pointer-events-none" style={{ background: `linear-gradient(to bottom, ${colorBg}00, ${colorBg})` }}></div>
+                  )}
+
+                  <button className="absolute top-3 right-3 w-[30px] h-[30px] flex items-center justify-center bg-black/25 hover:bg-black/60 border-none rounded-sm z-30 transition-all hover:scale-105 font-bold text-sm cursor-pointer" style={{ color: colorTextButton }}>
+                    ✕
+                  </button>
+                  
+                  {/* Banner Content (only if not full window) */}
+                  <div className="h-[120px] lg:h-[140px] w-full shrink-0 relative z-20">
+                    {!fullWindowBackground && (
+                      <div className="w-full h-full bg-gradient-to-br from-[#1A2416] to-[#3E4B37] flex items-center justify-center overflow-hidden">
+                        {bannerPreview && !bannerLoadError ? (
+                          <img
+                            src={bannerPreview}
+                            alt="Banner"
+                            className="w-full h-full object-cover"
+                            style={{ objectPosition: `${bannerPosition.x}% ${bannerPosition.y}%` }}
+                            onError={() => setBannerLoadError(true)}
+                          />
+                        ) : (
+                          <div className="flex flex-col items-center justify-center h-full relative z-10 w-full px-4 text-center">
+                            {bannerLoadError && <span className="text-[#F5F7F2]/30 uppercase text-[9px] tracking-widest bg-black/20 px-2 py-1 rounded mb-1 font-bold">⚠️ Chyba obrázka</span>}
+                            <h3 className="text-xl lg:text-2xl font-serif italic text-[#F5F7F2] truncate w-full">{gameName || 'Nová Hra'}</h3>
+                            <p className="text-[8px] lg:text-[10px] uppercase tracking-[0.3em] opacity-80 mt-1 lg:mt-2 text-[#F5F7F2]">Slovenský Preklad</p>
+                          </div>
+                        )}
+                      </div>
                     )}
                   </div>
-              </div>
-            )}
-
-            {/* Support Mockup (Step 4) */}
-            {previewStep === 4 && enableThankYouModule && (qrCodePreview || iban) && (
-              <div className="absolute inset-0 z-50 p-6 lg:p-10 flex flex-col items-center justify-center bg-black/80 backdrop-blur-sm">
-                <div className="border rounded-lg p-6 flex flex-col items-center shadow-2xl w-full max-w-[320px]" style={{ backgroundColor: colorSurface, borderColor: colorAccent }}>
-                  <h3 className="text-base font-bold mb-2 text-center" style={{ color: colorTextTitle }}>{(t as any).thankYouSupportTitle}</h3>
-                  <p className="text-[10px] text-center mb-5 opacity-80" style={{ color: textColorSecondary }}>{(t as any).thankYouSupportDesc}</p>
                   
-                  {qrCodePreview && !qrLoadError && (
+                  {/* Content */}
+                  <div className="flex-1 px-6 py-5 lg:px-[30px] lg:py-[20px] flex flex-col z-20 relative bg-transparent">
+                    <div className="flex justify-between items-start mb-3 lg:mb-4">
+                      <div className="space-y-1 overflow-hidden pr-2">
+                        <h4 className="text-base lg:text-lg font-light truncate w-full" style={{ color: colorTextTitle }}>Inštalácia Prekladu: {gameName || 'Nová Hra'}</h4>
+                        <p className="text-[11px] lg:text-xs truncate w-full flex gap-1" style={{ color: textColorSecondary }}>
+                          <span>Autor:</span>
+                          {authorLink ? (
+                            <a href={authorLink} target="_blank" rel="noopener noreferrer" className="underline hover:opacity-80 truncate" style={{ color: colorTextLink }}>
+                              {author || 'Flego'}
+                            </a>
+                          ) : (
+                            <span className="truncate" style={{ color: textColorMain }}>{author || 'Flego'}</span>
+                          )}
+                        </p>
+                        <p className="text-[11px] lg:text-xs truncate w-full" style={{ color: textColorSecondary }}>Pre verziu hry: {gameVersion}</p>
+                        <a href={translationLink} target="_blank" rel="noopener noreferrer" className="text-[11px] lg:text-xs underline inline-block mt-1 truncate max-w-full hover:opacity-80 transition-opacity" style={{ color: colorTextLink }}>
+                          {t.previewTranslationHelp}
+                        </a>
+                        <div className="flex flex-row items-center gap-3 mt-1 overflow-hidden w-full">
+                          {supportText && qrCodePreview && (
+                            <button 
+                              onClick={() => setShowSupportQrMockup(true)}
+                              className="text-[10px] lg:text-[11px] underline shrink-0 text-left truncate hover:opacity-80 transition-opacity cursor-pointer" 
+                              style={{ color: colorTextLink }}
+                            >
+                              {supportText}
+                            </button>
+                          )}
+                          {changelog && (
+                            <button 
+                              onClick={() => setShowChangelogMockup(true)}
+                              className="text-[10px] lg:text-[11px] underline shrink-0 text-left truncate hover:opacity-80 transition-opacity cursor-pointer" 
+                              style={{ color: colorTextLink }}
+                            >
+                              {t.previewShowNews}
+                            </button>
+                          )}
+                        </div>
+                      </div>
+                      <div className="text-right shrink-0 flex flex-col items-end gap-1.5 max-w-[190px]">
+                        <span className="text-[9px] lg:text-[10px] px-2 py-1 rounded border" style={{ color: colorTextBadge, backgroundColor: `${colorAccent}4C`, borderColor: colorAccent }}>{translationVersion || 'v1.0.0'}</span>
+                        <div className="flex flex-wrap justify-end gap-1">
+                          {selectedPlatforms.includes('steam') && (
+                            <span className="text-[8px] lg:text-[9px] px-2 py-0.5 rounded border font-bold bg-[#1A2B3C] text-[#66C0F4] border-[#2A475E]">STEAM</span>
+                          )}
+                          {selectedPlatforms.includes('xbox') && (
+                            <span className="text-[8px] lg:text-[9px] px-2 py-0.5 rounded border font-bold bg-[#107C10] text-white border-[#0A5B0A]">XBOX</span>
+                          )}
+                          {selectedPlatforms.includes('ubisoft') && (
+                            <span className="text-[8px] lg:text-[9px] px-2 py-0.5 rounded border font-bold bg-[#0070ff] text-white border-[#0080ff]">UBISOFT</span>
+                          )}
+                          {selectedPlatforms.includes('epic') && (
+                            <span className="text-[8px] lg:text-[9px] px-2 py-0.5 rounded border font-bold bg-[#2a2a2a] text-white border-[#3f3f3f]">EPIC</span>
+                          )}
+                          {selectedPlatforms.includes('gog') && (
+                            <span className="text-[8px] lg:text-[9px] px-2 py-0.5 rounded border font-bold bg-[#5c2f82] text-white border-[#743b9c]">GOG</span>
+                          )}
+                          {selectedPlatforms.includes('ea') && (
+                            <span className="text-[8px] lg:text-[9px] px-2 py-0.5 rounded border font-bold bg-[#ff4747] text-white border-[#ff6b6b]">EA</span>
+                          )}
+                          {useNoobTool && (
+                            <span className="text-[8px] lg:text-[9px] px-2 py-0.5 rounded border font-bold bg-[#4A154B] text-white border-[#8A258C]">Text Tool</span>
+                          )}
+                        </div>
+                      </div>
+                    </div>
+                    
+                    <div className="my-1 lg:my-2">
+                      <div className="flex items-baseline gap-2 mb-1">
+                        <p className="text-[11px] lg:text-xs" style={{ color: textColorSecondary }}>{t.previewGamePath}</p>
+                        <span className="text-[10px] text-[#4A5A40] italic truncate flex-1">
+                          ({t.previewValidation}: {
+                            selectedPlatforms.length > 0
+                              ? (['steam', 'xbox', 'ubisoft', 'epic', 'gog', 'ea'] as PlatformType[])
+                                  .filter(p => selectedPlatforms.includes(p))
+                                  .map(p => (platformPaths[p] || '').trim() || validationPath)
+                                  .filter(Boolean)
+                                  .join(' | ')
+                              : validationPath
+                          })
+                        </span>
+                      </div>
+                      <div className="flex gap-2.5 items-center">
+                        <div className="flex-1 border px-2 h-8 text-[11px] lg:text-xs flex items-center truncate font-mono" style={{ color: textColorMain, backgroundColor: colorSurface, borderColor: `${colorAccent}4C` }}>
+                          {previewStep === 'update' || previewStep === 2
+                            ? `D:\\${(
+                                (selectedPlatforms.length > 0 && (platformPaths[(['steam', 'xbox', 'ubisoft', 'epic', 'gog', 'ea'] as PlatformType[]).find(p => selectedPlatforms.includes(p))!] || '').trim()) ||
+                                `SteamLibrary\\steamapps\\common\\${validationPath || gameName || 'Game'}`
+                              ).replace(/^[\\\/]+/, '')}`
+                            : ''}
+                        </div>
+                        <EffectButton
+                          effects={installerEffects}
+                          isPrimary={false}
+                          accentColor={colorAccent}
+                          surfaceColor={colorSurface}
+                          textColor={colorTextButton}
+                          className="w-[100px] h-8 text-[11px] shrink-0 rounded-sm border"
+                        >
+                          {t.previewBrowse}
+                        </EffectButton>
+                      </div>
+                    </div>
+                    
+                    <div className="mt-auto space-y-3 lg:space-y-[15px]">
+                      <div className="space-y-[5px]">
+                        <div className="flex justify-between text-[9px] lg:text-[10px]" style={{ color: colorTextStatus }}>
+                          <span className="flex items-center gap-1.5">
+                            <span>
+                              {previewStep === 2
+                                ? 'Nainštalované'
+                                : previewStep === 'update'
+                                  ? 'Nájdený existujúci preklad'
+                                  : 'Pripravený na inštaláciu'}
+                            </span>
+                            {previewStep === 2 && (
+                              <span className="text-[#4ade80] font-bold">✔ Verified</span>
+                            )}
+                          </span>
+                          <span>{previewStep === 2 ? '100%' : '0%'}</span>
+                        </div>
+                        <div className="h-[6px]" style={{ backgroundColor: colorSurface }}>
+                          <div className={`h-full transition-all duration-300 ${previewStep === 2 ? 'w-full' : 'w-0'}`} style={{ backgroundColor: colorAccent }}></div>
+                        </div>
+                      </div>
+                      <div className="flex gap-[10px] justify-end pb-1 lg:pb-0">
+                        {previewStep === 'update' && (
+                          <button
+                            type="button"
+                            className="w-[100px] h-8 text-[11px] lg:text-xs font-bold rounded-sm cursor-pointer transition-opacity hover:opacity-90"
+                            style={{ backgroundColor: '#993333', color: colorTextButton }}
+                          >
+                            {t.scriptUninstall}
+                          </button>
+                        )}
+                        <EffectButton
+                          effects={installerEffects}
+                          isPrimary={false}
+                          accentColor={colorAccent}
+                          surfaceColor={colorSurface}
+                          textColor={colorTextButton}
+                          className={`w-[100px] h-8 text-[11px] lg:text-xs rounded-sm border ${previewStep === 2 ? 'opacity-50 pointer-events-none' : ''}`}
+                        >
+                          {t.previewClose}
+                        </EffectButton>
+                        <EffectButton
+                          effects={installerEffects}
+                          isPrimary={true}
+                          accentColor={colorAccent}
+                          surfaceColor={colorSurface}
+                          textColor={colorTextButtonPrimary}
+                          shakeTrigger={shakePreviewTrigger}
+                          onClick={() => {
+                            if (previewStep === 1 || previewStep === 'update') {
+                              setPreviewStep(2);
+                              if (installerEffects.successParticleBurst) {
+                                setPreviewBurstActive(true);
+                                setTimeout(() => setPreviewBurstActive(false), 1400);
+                              }
+                            } else if (previewStep === 2) {
+                              setShakePreviewTrigger(true);
+                              setTimeout(() => setShakePreviewTrigger(false), 400);
+                            }
+                          }}
+                          className="w-[140px] h-8 text-[11px] lg:text-xs font-bold rounded-sm border"
+                        >
+                          {previewStep === 2 ? 'HOTOVO' : previewStep === 'update' ? t.scriptUpdate : t.previewInstall}
+                        </EffectButton>
+                      </div>
+                    </div>
+                  </div>
+
+                  {/* Particle Burst Overlay */}
+                  {installerEffects.successParticleBurst && (
+                    <ParticleBurst active={previewBurstActive} accentColor={colorAccent} />
+                  )}
+
+                  {/* Thank You Mockup (Step 3) */}
+                  {(previewStep === 3 || previewStep === 4) && enableThankYouModule && (
+                    <div className="absolute inset-0 z-40 p-6 lg:p-10 flex flex-col justify-center" style={{ backgroundColor: `${colorBg}F2` }}>
+                        <h3 className="text-xl lg:text-2xl font-bold mb-4" style={{ color: colorTextTitle }}>{gameName || 'Nová Hra'}</h3>
+                        <div className="flex-1 overflow-y-auto mb-4 custom-scrollbar pr-2">
+                          <p className="text-[12px] lg:text-sm leading-relaxed whitespace-pre-wrap" style={{ color: textColorSecondary }}>
+                            {thankYouText}
+                          </p>
+                        </div>
+                        <div className="flex gap-4 justify-between pt-4 mt-auto border-t" style={{ borderColor: `${colorAccent}4C` }}>
+                          <EffectButton
+                            effects={installerEffects}
+                            isPrimary={false}
+                            accentColor={colorAccent}
+                            surfaceColor={colorSurface}
+                            textColor={colorTextButton}
+                            onClick={() => setPreviewStep(1)}
+                            className="flex-1 h-[36px] lg:h-10 text-[10px] lg:text-[11px] rounded border"
+                          >
+                            {(t as any).thankYouBtnClose}
+                          </EffectButton>
+                          {(qrCodePreview || iban) && (
+                            <EffectButton
+                              effects={installerEffects}
+                              isPrimary={true}
+                              accentColor={colorAccent}
+                              surfaceColor={colorSurface}
+                              textColor={colorTextButtonPrimary}
+                              onClick={() => setPreviewStep(4)}
+                              className="flex-1 h-[36px] lg:h-10 text-[10px] lg:text-[11px] font-bold rounded border"
+                            >
+                              {(t as any).thankYouBtnSupport}
+                            </EffectButton>
+                          )}
+                        </div>
+                    </div>
+                  )}
+
+                  {/* Support Mockup (Step 4) */}
+                  {previewStep === 4 && enableThankYouModule && (qrCodePreview || iban) && (
+                    <div className="absolute inset-0 z-50 p-6 lg:p-10 flex flex-col items-center justify-center bg-black/80 backdrop-blur-sm">
+                      <div className="border rounded-lg p-6 flex flex-col items-center shadow-2xl w-full max-w-[320px]" style={{ backgroundColor: colorSurface, borderColor: colorAccent }}>
+                        <h3 className="text-base font-bold mb-2 text-center" style={{ color: colorTextTitle }}>{(t as any).thankYouSupportTitle}</h3>
+                        <p className="text-[10px] text-center mb-5 opacity-80" style={{ color: textColorSecondary }}>{(t as any).thankYouSupportDesc}</p>
+                        
+                        {qrCodePreview && !qrLoadError && (
+                          <div 
+                            className="w-[140px] h-[140px] bg-white p-2 rounded mb-5 cursor-pointer hover:scale-105 transition-transform"
+                            onClick={() => setShowFullscreenQrMockup(true)}
+                          >
+                            <img src={qrCodePreview} alt="QR Code" className="w-full h-full object-contain pointer-events-none" />
+                          </div>
+                        )}
+                        
+                        {iban && (
+                          <div className="mb-6 w-full">
+                            <div className="flex justify-between items-center text-[9px] uppercase mb-1" style={{ color: textColorSecondary }}>
+                              <span>IBAN:</span>
+                            </div>
+                            <div className="flex items-center p-2 border rounded font-mono text-[11px] tracking-wider" style={{ borderColor: colorAccent, color: textColorMain, backgroundColor: colorBg }}>
+                              <span className="flex-1 text-center select-all">{iban}</span>
+                              <button 
+                                className="ml-2 hover:opacity-70 transition-opacity cursor-pointer relative flex-shrink-0"
+                                onClick={() => {
+                                  navigator.clipboard.writeText(iban);
+                                  setShowIbanCopied(true);
+                                  setTimeout(() => setShowIbanCopied(false), 2000);
+                                }}
+                              >
+                                <Copy size={14} />
+                                {showIbanCopied && (
+                                  <div className="absolute bottom-full right-0 mb-2 px-2 py-1 bg-white text-black font-bold text-[9px] rounded whitespace-nowrap shadow-lg">
+                                    {(t as any).ibanCopied}
+                                  </div>
+                                )}
+                              </button>
+                            </div>
+                          </div>
+                        )}
+                        
+                        <button
+                          onClick={() => setPreviewStep(3)}
+                          className="w-[120px] h-8 border text-xs font-bold rounded hover:opacity-90 transition-all cursor-pointer"
+                          style={{ backgroundColor: colorAccent, color: colorTextButtonPrimary, borderColor: colorAccent }}
+                        >
+                          {(t as any).thankYouBtnClose}
+                        </button>
+                      </div>
+                    </div>
+                  )}
+
+                  {/* QR Overlay Mockup */}
+                  {showSupportQrMockup && (
+                    <div className="absolute inset-0 z-50 flex items-center justify-center bg-black/80">
+                      <div className="border rounded-lg p-5 flex flex-col items-center shadow-2xl scale-[0.85] sm:scale-100 origin-center w-full max-w-[320px]" style={{ backgroundColor: colorSurface, borderColor: colorAccent }}>
+                        <h3 className="text-base font-bold mb-2" style={{ color: colorTextTitle }}>{enableThankYouModule && iban ? (t as any).thankYouSupportTitle : 'Podpora Prekladu'}</h3>
+                        {enableThankYouModule && iban && (
+                           <p className="text-[10px] text-center mb-5 opacity-80" style={{ color: textColorSecondary }}>{(t as any).thankYouSupportDesc}</p>
+                        )}
+                        
+                        <div 
+                          className={`w-[180px] h-[180px] lg:w-[160px] lg:h-[160px] flex items-center justify-center bg-white p-2 rounded mb-5 border border-transparent ${qrCodePreview && !qrLoadError ? 'cursor-pointer hover:scale-105 transition-transform' : ''}`}
+                          onClick={() => qrCodePreview && !qrLoadError && setShowFullscreenQrMockup(true)}
+                        >
+                          {qrCodePreview && !qrLoadError ? (
+                            <img src={qrCodePreview} alt="QR Code" className="w-full h-full object-contain pointer-events-none" onError={() => setQrLoadError(true)} />
+                          ) : (
+                            <span className="font-bold text-[10px] uppercase tracking-widest text-center text-black">
+                              {qrLoadError ? "⚠️ Chyba QR" : "Chýba QR Kód"}
+                            </span>
+                          )}
+                        </div>
+
+                        {enableThankYouModule && iban && (
+                          <div className="mb-6 w-full">
+                            <div className="flex justify-between items-center text-[9px] uppercase mb-1" style={{ color: textColorSecondary }}>
+                              <span>IBAN:</span>
+                            </div>
+                            <div className="flex items-center p-2 border rounded font-mono text-[11px] tracking-wider" style={{ borderColor: colorAccent, color: textColorMain, backgroundColor: colorBg }}>
+                              <span className="flex-1 text-center select-all">{iban}</span>
+                              <button 
+                                className="ml-2 hover:opacity-70 transition-opacity cursor-pointer relative flex-shrink-0"
+                                onClick={() => {
+                                  navigator.clipboard.writeText(iban);
+                                  setShowIbanCopied(true);
+                                  setTimeout(() => setShowIbanCopied(false), 2000);
+                                }}
+                              >
+                                <Copy size={14} />
+                                {showIbanCopied && (
+                                  <div className="absolute bottom-full right-0 mb-2 px-2 py-1 bg-white text-black font-bold text-[9px] rounded whitespace-nowrap shadow-lg">
+                                    {(t as any).ibanCopied}
+                                  </div>
+                                )}
+                              </button>
+                            </div>
+                          </div>
+                        )}
+
+                        <button 
+                          onClick={() => setShowSupportQrMockup(false)}
+                          className="w-[100px] h-[30px] font-bold text-xs border-none cursor-pointer hover:opacity-90 transition-colors rounded"
+                          style={{ backgroundColor: colorAccent, color: colorTextButtonPrimary }}
+                        >
+                          {t.previewClose}
+                        </button>
+                      </div>
+                    </div>
+                  )}
+
+                  {/* Fullscreen QR Overlay Mockup */}
+                  {showFullscreenQrMockup && qrCodePreview && !qrLoadError && (
                     <div 
-                      className="w-[140px] h-[140px] bg-white p-2 rounded mb-5 cursor-pointer hover:scale-105 transition-transform"
-                      onClick={() => setShowFullscreenQrMockup(true)}
+                      className="absolute inset-0 z-[60] flex items-center justify-center bg-black/95 cursor-pointer"
+                      onClick={() => setShowFullscreenQrMockup(false)}
                     >
-                      <img src={qrCodePreview} alt="QR Code" className="w-full h-full object-contain pointer-events-none" />
+                      <div className="w-[80%] max-w-[400px] aspect-square bg-white p-4 rounded-xl">
+                        <img src={qrCodePreview} alt="QR Code Fullscreen" className="w-full h-full object-contain pointer-events-none" />
+                      </div>
                     </div>
                   )}
-                  
-                  {iban && (
-                    <div className="mb-6 w-full">
-                      <div className="flex justify-between items-center text-[9px] uppercase mb-1" style={{ color: textColorSecondary }}>
-                        <span>IBAN:</span>
-                      </div>
-                      <div className="flex items-center p-2 border rounded font-mono text-[11px] tracking-wider" style={{ borderColor: colorAccent, color: textColorMain, backgroundColor: colorBg }}>
-                        <span className="flex-1 text-center select-all">{iban}</span>
+
+                  {/* Changelog Overlay Mockup */}
+                  {showChangelogMockup && (
+                    <div className="absolute inset-0 z-50 flex items-center justify-center bg-black/80 p-6 lg:p-10">
+                      <div className="border rounded-lg p-5 flex flex-col w-[90%] max-w-[440px] max-h-[300px] shadow-2xl scale-[0.95] sm:scale-100 origin-center" style={{ backgroundColor: colorSurface, borderColor: colorAccent }}>
+                        <h3 className="text-base font-bold mb-4 shrink-0" style={{ color: colorTextTitle }}>Novinky v tejto verzii</h3>
+                        <div className="flex-1 overflow-y-auto mb-4 custom-scrollbar pr-2 min-h-[100px]">
+                          <p className="text-xs whitespace-pre-wrap leading-relaxed" style={{ color: textColorSecondary }}>
+                            {changelog || "Žiadne novinky k zobrazeniu."}
+                          </p>
+                        </div>
                         <button 
-                          className="ml-2 hover:opacity-70 transition-opacity cursor-pointer relative flex-shrink-0"
-                          onClick={() => {
-                            navigator.clipboard.writeText(iban);
-                            setShowIbanCopied(true);
-                            setTimeout(() => setShowIbanCopied(false), 2000);
-                          }}
+                          onClick={() => setShowChangelogMockup(false)}
+                          className="w-[100px] h-[30px] font-bold text-xs border-none cursor-pointer hover:opacity-90 transition-colors rounded self-end shrink-0"
+                          style={{ backgroundColor: colorAccent, color: colorTextButtonPrimary }}
                         >
-                          <Copy size={14} />
-                          {showIbanCopied && (
-                            <div className="absolute bottom-full right-0 mb-2 px-2 py-1 bg-white text-black font-bold text-[9px] rounded whitespace-nowrap shadow-lg">
-                              {(t as any).ibanCopied}
-                            </div>
-                          )}
+                          {t.previewClose}
                         </button>
                       </div>
                     </div>
                   )}
-                  
-                  <button className="w-[120px] h-8 border text-xs font-bold rounded hover:opacity-90 transition-all cursor-pointer" style={{ backgroundColor: colorAccent, color: colorTextButtonPrimary, borderColor: colorAccent }}>
-                    {(t as any).thankYouBtnClose}
-                  </button>
                 </div>
-              </div>
-            )}
 
-            {/* QR Overlay Mockup */}
-            {showSupportQrMockup && (
-              <div className="absolute inset-0 z-50 flex items-center justify-center bg-black/80">
-                <div className="border rounded-lg p-5 flex flex-col items-center shadow-2xl scale-[0.85] sm:scale-100 origin-center w-full max-w-[320px]" style={{ backgroundColor: colorSurface, borderColor: colorAccent }}>
-                  <h3 className="text-base font-bold mb-2" style={{ color: colorTextTitle }}>{enableThankYouModule && iban ? (t as any).thankYouSupportTitle : 'Podpora Prekladu'}</h3>
-                  {enableThankYouModule && iban && (
-                     <p className="text-[10px] text-center mb-5 opacity-80" style={{ color: textColorSecondary }}>{(t as any).thankYouSupportDesc}</p>
-                  )}
-                  
-                  <div 
-                    className={`w-[180px] h-[180px] lg:w-[160px] lg:h-[160px] flex items-center justify-center bg-white p-2 rounded mb-5 border border-transparent ${qrCodePreview && !qrLoadError ? 'cursor-pointer hover:scale-105 transition-transform' : ''}`}
-                    onClick={() => qrCodePreview && !qrLoadError && setShowFullscreenQrMockup(true)}
-                  >
-                    {qrCodePreview && !qrLoadError ? (
-                      <img src={qrCodePreview} alt="QR Code" className="w-full h-full object-contain pointer-events-none" onError={() => setQrLoadError(true)} />
-                    ) : (
-                      <span className="font-bold text-[10px] uppercase tracking-widest text-center text-black">
-                        {qrLoadError ? "⚠️ Chyba QR" : "Chýba QR Kód"}
-                      </span>
-                    )}
-                  </div>
-
-                  {enableThankYouModule && iban && (
-                    <div className="mb-6 w-full">
-                      <div className="flex justify-between items-center text-[9px] uppercase mb-1" style={{ color: textColorSecondary }}>
-                        <span>IBAN:</span>
-                      </div>
-                      <div className="flex items-center p-2 border rounded font-mono text-[11px] tracking-wider" style={{ borderColor: colorAccent, color: textColorMain, backgroundColor: colorBg }}>
-                        <span className="flex-1 text-center select-all">{iban}</span>
-                        <button 
-                          className="ml-2 hover:opacity-70 transition-opacity cursor-pointer relative flex-shrink-0"
-                          onClick={() => {
-                            navigator.clipboard.writeText(iban);
-                            setShowIbanCopied(true);
-                            setTimeout(() => setShowIbanCopied(false), 2000);
-                          }}
-                        >
-                          <Copy size={14} />
-                          {showIbanCopied && (
-                            <div className="absolute bottom-full right-0 mb-2 px-2 py-1 bg-white text-black font-bold text-[9px] rounded whitespace-nowrap shadow-lg">
-                              {(t as any).ibanCopied}
-                            </div>
-                          )}
-                        </button>
-                      </div>
+                {/* Subtle simulated Windows taskbar when Desktop backdrop is active */}
+                {previewBackdrop === 'desktop' && (
+                  <div className="absolute bottom-0 left-0 right-0 h-9 bg-[#090F1A]/85 backdrop-blur-md border-t border-white/10 px-4 flex items-center justify-between pointer-events-none">
+                    <div className="flex items-center gap-2">
+                      <div className="w-4 h-4 rounded-sm bg-[#3B82F6]/80" />
+                      <div className="w-24 h-2.5 rounded-full bg-white/10" />
                     </div>
-                  )}
-
-                  <button 
-                    onClick={() => setShowSupportQrMockup(false)}
-                    className="w-[100px] h-[30px] font-bold text-xs border-none cursor-pointer hover:opacity-90 transition-colors rounded"
-                    style={{ backgroundColor: colorAccent, color: colorTextButtonPrimary }}
-                  >
-                    {t.previewClose}
-                  </button>
-                </div>
-              </div>
-            )}
-
-            {/* Fullscreen QR Overlay Mockup */}
-            {showFullscreenQrMockup && qrCodePreview && !qrLoadError && (
-              <div 
-                className="absolute inset-0 z-[60] flex items-center justify-center bg-black/95 cursor-pointer"
-                onClick={() => setShowFullscreenQrMockup(false)}
-              >
-                <div className="w-[80%] max-w-[400px] aspect-square bg-white p-4 rounded-xl">
-                  <img src={qrCodePreview} alt="QR Code Fullscreen" className="w-full h-full object-contain pointer-events-none" />
-                </div>
-              </div>
-            )}
-
-            {/* Changelog Overlay Mockup */}
-            {showChangelogMockup && (
-              <div className="absolute inset-0 z-50 flex items-center justify-center bg-black/80 p-6 lg:p-10">
-                <div className="border rounded-lg p-5 flex flex-col w-[90%] max-w-[440px] max-h-[300px] shadow-2xl scale-[0.95] sm:scale-100 origin-center" style={{ backgroundColor: colorSurface, borderColor: colorAccent }}>
-                  <h3 className="text-base font-bold mb-4 shrink-0" style={{ color: colorTextTitle }}>Novinky v tejto verzii</h3>
-                  <div className="flex-1 overflow-y-auto mb-4 custom-scrollbar pr-2 min-h-[100px]">
-                    <p className="text-xs whitespace-pre-wrap leading-relaxed" style={{ color: textColorSecondary }}>
-                      {changelog || "Žiadne novinky k zobrazeniu."}
-                    </p>
+                    <div className="text-[10px] font-mono text-white/50">Windows 11 Desktop Preview</div>
                   </div>
-                  <button 
-                    onClick={() => setShowChangelogMockup(false)}
-                    className="w-[100px] h-[30px] font-bold text-xs border-none cursor-pointer hover:opacity-90 transition-colors rounded self-end shrink-0"
-                    style={{ backgroundColor: colorAccent, color: colorTextButtonPrimary }}
-                  >
-                    {t.previewClose}
-                  </button>
-                </div>
-              </div>
+                )}
+              </>
             )}
           </div>
           
-          <div className="absolute bottom-8 right-10 text-[9px] text-[#3E4B37] max-w-[200px] text-right uppercase hidden md:block">
-            {language === 'cz' ? 'Návrh GUI instalátoru je generován automaticky podle XAML šablony Aegis.' : 'Návrh GUI inštalátora je generovaný automaticky podľa XAML šablóny Aegis.'}
-          </div>
+          {rightPanelMode === 'preview' && previewBackdrop === 'studio' && (
+            <div className="absolute bottom-4 right-6 text-[9px] text-[#3E4B37] max-w-[220px] text-right uppercase hidden md:block pointer-events-none">
+              {language === 'cz' ? 'Návrh GUI instalátoru je generován automaticky podle XAML šablony Aegis.' : 'Návrh GUI inštalátora je generovaný automaticky podľa XAML šablony Aegis.'}
+            </div>
+          )}
 
           {/* Notification Toast */}
-          <div className={`absolute top-4 lg:top-8 right-1/2 translate-x-1/2 lg:translate-x-0 lg:right-8 bg-[#1A2416] border border-[#919B82] text-[#F5F7F2] px-6 py-4 rounded-md shadow-2xl flex items-center gap-3 transition-all duration-300 transform ${successMessage ? 'translate-y-0 opacity-100 z-50' : '-translate-y-10 opacity-0 pointer-events-none'}`}>
+          <div className={`absolute top-14 right-1/2 translate-x-1/2 lg:translate-x-0 lg:right-8 bg-[#1A2416] border border-[#919B82] text-[#F5F7F2] px-6 py-4 rounded-md shadow-2xl flex items-center gap-3 transition-all duration-300 transform ${successMessage ? 'translate-y-0 opacity-100 z-50' : '-translate-y-10 opacity-0 pointer-events-none'}`}>
             <CheckCircle2 className="text-[#919B82] w-5 h-5 flex-shrink-0" />
             <span className="font-semibold text-sm whitespace-nowrap">{successMessage}</span>
           </div>
