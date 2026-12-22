@@ -17,6 +17,13 @@ import {
   generatePyQtInstallerScript, 
   generatePyInstallerBatchScript 
 } from './pyqtGenerator';
+import {
+  StoredBannerCrop,
+  StoredBannerPosition,
+  saveBannerAsset,
+  loadBannerAsset,
+  deleteBannerAsset
+} from './bannerStorage';
 import { 
   Package, 
   Image as ImageIcon, 
@@ -131,6 +138,11 @@ export interface GameSettings {
   extraFileDest?: string;
   installRelativePath: string;
   fullWindowBackground: boolean;
+  bannerSourcePath?: string;
+  bannerCrop?: StoredBannerCrop;
+  bannerCropMode?: 'full' | 'header';
+  bannerPosition?: StoredBannerPosition;
+  hasSavedBanner?: boolean;
   textColorMain?: string;
   textColorSecondary?: string;
   colorBg?: string;
@@ -239,7 +251,18 @@ export default function App() {
   const contrastRatioSec = getContrastRatio(textColorSecondary, colorBg);
   const [bannerPreview, setBannerPreview] = useState<string | null>(null);
   const [bannerFile, setBannerFile] = useState<File | null>(null);
+  const [originalBannerSrc, setOriginalBannerSrc] = useState<string>('');
   const [fullWindowBackground, setFullWindowBackground] = useState(() => getAutosaveValue('fullWindowBackground', true));
+  const [bannerSourcePath, setBannerSourcePath] = useState<string>(() => getAutosaveValue('bannerSourcePath', ''));
+  const [bannerCrop, setBannerCrop] = useState<StoredBannerCrop | undefined>(() => getAutosaveValue('bannerCrop', undefined));
+  const [bannerCropMode, setBannerCropMode] = useState<'full' | 'header'>(() => getAutosaveValue('bannerCropMode', 'full'));
+  const [bannerPosition, setBannerPosition] = useState<StoredBannerPosition>(() => {
+    const savedPos = getAutosaveValue('bannerPosition', null);
+    if (savedPos && typeof savedPos.x === 'number' && typeof savedPos.y === 'number') {
+      return savedPos;
+    }
+    return { x: 50, y: 50 };
+  });
   
   const [enableThankYouModule, setEnableThankYouModule] = useState(() => getAutosaveValue('enableThankYouModule', false));
   const [thankYouText, setThankYouText] = useState(() => getAutosaveValue('thankYouText', (t as any).defaultThankYouText));
@@ -420,7 +443,7 @@ export default function App() {
     }
   };
 
-  // Load persistent QR Code on initial mount
+  // Load persistent QR Code & current session Banner on initial mount
   useEffect(() => {
     try {
       const savedQrData = localStorage.getItem('aegis_persistent_qrcode_data');
@@ -435,6 +458,25 @@ export default function App() {
     } catch (e) {
       console.error('Failed to load persistent QR code', e);
     }
+
+    // Restore last working banner from IndexedDB
+    loadBannerAsset('__current__').then((asset) => {
+      if (asset && asset.croppedDataUrl) {
+        setBannerPreview(asset.croppedDataUrl);
+        const restoredBannerFile = dataURLtoFile(asset.croppedDataUrl, 'banner.jpg');
+        if (restoredBannerFile) {
+          setBannerFile(restoredBannerFile);
+        }
+        const restoredOriginal = asset.originalDataUrl || asset.croppedDataUrl;
+        setOriginalBannerSrc(restoredOriginal);
+        setCropImgSrc(restoredOriginal);
+        if (asset.sourcePath) setBannerSourcePath(asset.sourcePath);
+        if (asset.crop) setBannerCrop(asset.crop);
+        if (asset.cropAspectMode) setBannerCropMode(asset.cropAspectMode);
+        if (asset.position) setBannerPosition(asset.position);
+        setBannerLoadError(false);
+      }
+    }).catch(() => {});
   }, []);
   
   const [showValidationErrors, setShowValidationErrors] = useState(false);
@@ -529,6 +571,14 @@ export default function App() {
     setColorTextBadge('#F5F7F2');
     setBannerPreview(null);
     setBannerFile(null);
+    setOriginalBannerSrc('');
+    setCropImgSrc('');
+    setBannerSourcePath('');
+    setBannerCrop(undefined);
+    setBannerCropMode('full');
+    setBannerPosition({ x: 50, y: 50 });
+    setBannerLoadError(false);
+    deleteBannerAsset('__current__');
     // Zachovanie perzistentného QR kódu pre každé ďalšie použitie
     const persistentQrData = localStorage.getItem('aegis_persistent_qrcode_data');
     const persistentQrName = localStorage.getItem('aegis_persistent_qrcode_name') || 'qrcode.jpg';
@@ -594,6 +644,10 @@ export default function App() {
       colorTextButtonPrimary,
       colorTextBadge,
       fullWindowBackground,
+      bannerSourcePath,
+      bannerCrop,
+      bannerCropMode,
+      bannerPosition,
       enableThankYouModule,
       thankYouText,
       iban,
@@ -634,6 +688,10 @@ export default function App() {
     colorTextButtonPrimary,
     colorTextBadge,
     fullWindowBackground,
+    bannerSourcePath,
+    bannerCrop,
+    bannerCropMode,
+    bannerPosition,
     enableThankYouModule,
     thankYouText,
     iban,
@@ -641,9 +699,27 @@ export default function App() {
 
   const [cropModalOpen, setCropModalOpen] = useState(false);
   const [cropImgSrc, setCropImgSrc] = useState('');
+  const pendingBannerPathRef = useRef<string>('');
+  const isNewBannerUploadRef = useRef<boolean>(false);
   const imgRef = useRef<HTMLImageElement>(null);
   const [crop, setCrop] = useState<Crop>();
   const [completedCrop, setCompletedCrop] = useState<PixelCrop>();
+
+  // Keep current session banner metadata synced in IndexedDB when user edits path/placement/position
+  useEffect(() => {
+    if (!bannerPreview) return;
+    saveBannerAsset({
+      id: '__current__',
+      sourcePath: bannerSourcePath,
+      originalDataUrl: originalBannerSrc || bannerPreview,
+      croppedDataUrl: bannerPreview,
+      crop: bannerCrop,
+      cropAspectMode: bannerCropMode,
+      position: bannerPosition,
+      fullWindowBackground,
+      updatedAt: Date.now(),
+    });
+  }, [bannerPreview, originalBannerSrc, bannerSourcePath, bannerCrop, bannerCropMode, bannerPosition, fullWindowBackground]);
 
   const bannerInputRef = useRef<HTMLInputElement>(null);
   const qrInputRef = useRef<HTMLInputElement>(null);
@@ -676,6 +752,9 @@ export default function App() {
   const handleBannerChange = (e: React.ChangeEvent<HTMLInputElement>) => {
     if (e.target.files && e.target.files[0]) {
       const file = e.target.files[0];
+      const detectedPath = (file as any).path || file.webkitRelativePath || file.name;
+      pendingBannerPathRef.current = detectedPath;
+      isNewBannerUploadRef.current = true;
       const reader = new FileReader();
       reader.onload = (event) => {
         setCropImgSrc(event.target?.result as string);
@@ -691,33 +770,64 @@ export default function App() {
 
   const onImageLoad = (e: React.SyntheticEvent<HTMLImageElement>) => {
     const { width, height } = e.currentTarget;
-    const aspect = 540 / 140; // ~3.857:1
-    const imgAspect = width / height;
+    const currentMode: 'full' | 'header' = fullWindowBackground ? 'full' : 'header';
+    const aspect = fullWindowBackground ? 540 / 460 : 540 / 140;
 
-    // Najväčšia možná veľkosť výrezu so zachovaním pomeru strán 540:140
+    // Ak upravujeme už existujúci banner s uloženým výrezom v rovnakom režime umiestnenia, obnovíme presnú pozíciu a výrez
+    if (!isNewBannerUploadRef.current && bannerCrop && bannerCropMode === currentMode && bannerCrop.width > 0 && bannerCrop.height > 0) {
+      const restoredPixelCrop: PixelCrop = {
+        unit: 'px',
+        x: (bannerCrop.x / 100) * width,
+        y: (bannerCrop.y / 100) * height,
+        width: (bannerCrop.width / 100) * width,
+        height: (bannerCrop.height / 100) * height,
+      };
+      setCrop(bannerCrop);
+      setCompletedCrop(restoredPixelCrop);
+      return;
+    }
+
+    // Najväčšia možná veľkosť výrezu so zachovaním pomeru strán aktuálneho umiestnenia
+    const imgAspect = width / height;
     let cropWidth: number;
     let cropHeight: number;
 
     if (imgAspect > aspect) {
-      // Obrázok je širší ako pomer bannera - výška výrezu bude 100% výšky obrázka
       cropHeight = height;
       cropWidth = height * aspect;
     } else {
-      // Obrázok je vyšší ako pomer bannera - šírka výrezu bude 100% šírky obrázka
       cropWidth = width;
       cropHeight = width / aspect;
     }
 
-    const initialCrop: PixelCrop = {
+    // Ak už bol banner predtým orezaný v inom režime, vycentrujeme nový výrez okolo pôvodnej pozície
+    let x = (width - cropWidth) / 2;
+    let y = (height - cropHeight) / 2;
+    if (!isNewBannerUploadRef.current && bannerCrop && bannerCrop.width > 0 && bannerCrop.height > 0) {
+      const prevCenterX = ((bannerCrop.x + bannerCrop.width / 2) / 100) * width;
+      const prevCenterY = ((bannerCrop.y + bannerCrop.height / 2) / 100) * height;
+      x = Math.max(0, Math.min(width - cropWidth, prevCenterX - cropWidth / 2));
+      y = Math.max(0, Math.min(height - cropHeight, prevCenterY - cropHeight / 2));
+    }
+
+    const initialPixelCrop: PixelCrop = {
       unit: 'px',
-      x: (width - cropWidth) / 2,
-      y: (height - cropHeight) / 2,
+      x,
+      y,
       width: cropWidth,
       height: cropHeight,
     };
+    const initialPercentCrop: StoredBannerCrop = {
+      unit: '%',
+      x: (x / width) * 100,
+      y: (y / height) * 100,
+      width: (cropWidth / width) * 100,
+      height: (cropHeight / height) * 100,
+    };
 
-    setCrop(initialCrop);
-    setCompletedCrop(initialCrop);
+    setCrop(initialPercentCrop);
+    setCompletedCrop(initialPixelCrop);
+    isNewBannerUploadRef.current = false;
   };
 
   const handleSaveCrop = async () => {
@@ -726,8 +836,8 @@ export default function App() {
       const canvas = document.createElement('canvas');
       const scaleX = image.naturalWidth / image.width;
       const scaleY = image.naturalHeight / image.height;
-      canvas.width = completedCrop.width * scaleX;
-      canvas.height = completedCrop.height * scaleY;
+      canvas.width = Math.max(1, Math.round(completedCrop.width * scaleX));
+      canvas.height = Math.max(1, Math.round(completedCrop.height * scaleY));
       const ctx = canvas.getContext('2d');
       if (ctx) {
         ctx.imageSmoothingQuality = 'high';
@@ -739,20 +849,34 @@ export default function App() {
           completedCrop.height * scaleY,
           0,
           0,
-          completedCrop.width * scaleX,
-          completedCrop.height * scaleY
+          canvas.width,
+          canvas.height
         );
 
-        canvas.toBlob((blob) => {
-          if (blob) {
-            const previewUrl = URL.createObjectURL(blob);
-            setBannerPreview(previewUrl);
-            setBannerLoadError(false);
-            const file = new File([blob], 'banner.jpg', { type: 'image/jpeg' });
-            setBannerFile(file);
-            setCropModalOpen(false);
-          }
-        }, 'image/jpeg', 0.9);
+        const croppedDataUrl = canvas.toDataURL('image/jpeg', 0.92);
+        const file = dataURLtoFile(croppedDataUrl, 'banner.jpg');
+        const savedPercentCrop: StoredBannerCrop = {
+          unit: '%',
+          x: Number(((completedCrop.x / image.width) * 100).toFixed(2)),
+          y: Number(((completedCrop.y / image.height) * 100).toFixed(2)),
+          width: Number(((completedCrop.width / image.width) * 100).toFixed(2)),
+          height: Number(((completedCrop.height / image.height) * 100).toFixed(2)),
+        };
+        const resolvedPath = pendingBannerPathRef.current || bannerSourcePath || 'banner.jpg';
+        const mode: 'full' | 'header' = fullWindowBackground ? 'full' : 'header';
+
+        setBannerPreview(croppedDataUrl);
+        setOriginalBannerSrc(cropImgSrc || croppedDataUrl);
+        setBannerLoadError(false);
+        if (file) {
+          setBannerFile(file);
+        }
+        setBannerSourcePath(resolvedPath);
+        setBannerCrop(savedPercentCrop);
+        setBannerCropMode(mode);
+        pendingBannerPathRef.current = '';
+        isNewBannerUploadRef.current = false;
+        setCropModalOpen(false);
       }
     } else {
       setCropModalOpen(false);
@@ -1089,7 +1213,9 @@ try {
                 <RowDefinition Height="*"/>
             </Grid.RowDefinitions>
             
-            <Image Name="BannerImage" Stretch="UniformToFill" Grid.Row="0" ${fullWindowBackground ? 'Grid.RowSpan="2"' : ''}/>
+            <Border Grid.Row="0" ${fullWindowBackground ? 'Grid.RowSpan="2"' : ''} ClipToBounds="True">
+                <Image Name="BannerImage" Stretch="UniformToFill" HorizontalAlignment="${bannerPosition.x < 33 ? 'Left' : bannerPosition.x > 66 ? 'Right' : 'Center'}" VerticalAlignment="${bannerPosition.y < 33 ? 'Top' : bannerPosition.y > 66 ? 'Bottom' : 'Center'}"/>
+            </Border>
             <!-- To match the gradient overlay, we can add a rectangle over the image -->
             <Rectangle Grid.Row="0" ${fullWindowBackground ? 'Grid.RowSpan="2"' : ''}>
                 <Rectangle.Fill>
@@ -2655,8 +2781,12 @@ if %ERRORLEVEL% neq 0 (
     setIsGenerating(true);
     setSuccessMessage('');
 
+    const existingHistoryItem = history.find(item => item.gameName === gameName && item.gameName !== '');
+    const targetSettingId = existingHistoryItem ? existingHistoryItem.id : Date.now().toString();
+    const hasBannerAsset = Boolean(bannerPreview && bannerFile);
+
     const newSetting: GameSettings = {
-      id: Date.now().toString(),
+      id: targetSettingId,
       gameName,
       author,
       authorLink,
@@ -2680,6 +2810,11 @@ if %ERRORLEVEL% neq 0 (
       extraFileDest,
       installRelativePath,
       fullWindowBackground,
+      bannerSourcePath: bannerSourcePath.trim(),
+      bannerCrop,
+      bannerCropMode,
+      bannerPosition,
+      hasSavedBanner: hasBannerAsset,
       textColorMain,
       textColorSecondary,
       colorBg,
@@ -2697,16 +2832,33 @@ if %ERRORLEVEL% neq 0 (
     };
     
     setHistory(prev => {
-      const existingIdx = prev.findIndex(item => item.gameName === gameName && item.gameName !== '');
+      const existingIdx = prev.findIndex(item => item.id === targetSettingId || (item.gameName === gameName && item.gameName !== ''));
       let updated = [...prev];
       if (existingIdx >= 0) {
-        updated[existingIdx] = { ...newSetting, id: updated[existingIdx].id };
+        updated[existingIdx] = { ...newSetting, id: targetSettingId };
       } else {
         updated = [newSetting, ...prev];
       }
       localStorage.setItem('gameSettingsHistory', JSON.stringify(updated));
       return updated;
     });
+
+    // Save this exported installer's banner image, source path, placement, position, and crop into IndexedDB
+    if (hasBannerAsset && bannerPreview) {
+      await saveBannerAsset({
+        id: targetSettingId,
+        sourcePath: bannerSourcePath.trim() || 'banner.jpg',
+        originalDataUrl: originalBannerSrc || bannerPreview,
+        croppedDataUrl: bannerPreview,
+        crop: bannerCrop,
+        cropAspectMode: bannerCropMode,
+        position: bannerPosition,
+        fullWindowBackground,
+        updatedAt: Date.now(),
+      });
+    } else {
+      await deleteBannerAsset(targetSettingId);
+    }
 
     try {
       const zip = new JSZip();
@@ -2925,6 +3077,10 @@ if %ERRORLEVEL% neq 0 (
                         setExtraFileDest(item.extraFileDest || '{DOCUMENTS}\\My Games\\Starfield');
                         setInstallRelativePath(item.installRelativePath || '');
                         setFullWindowBackground(item.fullWindowBackground || false);
+                        setBannerSourcePath(item.bannerSourcePath || '');
+                        setBannerCrop(item.bannerCrop);
+                        setBannerCropMode(item.bannerCropMode || (item.fullWindowBackground ? 'full' : 'header'));
+                        setBannerPosition(item.bannerPosition || { x: 50, y: 50 });
                         setTextColorMain(item.textColorMain || '#F5F7F2');
                         setTextColorSecondary(item.textColorSecondary || '#919B82');
                         setColorBg(item.colorBg || '#111111');
@@ -2936,6 +3092,31 @@ if %ERRORLEVEL% neq 0 (
                         setColorTextButton(item.colorTextButton || '#F5F7F2');
                         setColorTextButtonPrimary(item.colorTextButtonPrimary || '#F5F7F2');
                         setColorTextBadge(item.colorTextBadge || '#F5F7F2');
+                        // Restore saved banner image, original source for re-cropping, placement, position, and crop
+                        loadBannerAsset(item.id).then((savedBanner) => {
+                          if (savedBanner && savedBanner.croppedDataUrl) {
+                            setBannerPreview(savedBanner.croppedDataUrl);
+                            const restoredFile = dataURLtoFile(savedBanner.croppedDataUrl, 'banner.jpg');
+                            setBannerFile(restoredFile);
+                            const origUrl = savedBanner.originalDataUrl || savedBanner.croppedDataUrl;
+                            setOriginalBannerSrc(origUrl);
+                            setCropImgSrc(origUrl);
+                            setBannerSourcePath(item.bannerSourcePath || savedBanner.sourcePath || '');
+                            if (item.bannerCrop || savedBanner.crop) {
+                              setBannerCrop(item.bannerCrop || savedBanner.crop);
+                            }
+                            setBannerCropMode(item.bannerCropMode || savedBanner.cropAspectMode || (item.fullWindowBackground ? 'full' : 'header'));
+                            setBannerPosition(item.bannerPosition || savedBanner.position || { x: 50, y: 50 });
+                            setBannerLoadError(false);
+                          } else {
+                            setBannerPreview(null);
+                            setBannerFile(null);
+                            setOriginalBannerSrc('');
+                            setCropImgSrc('');
+                            setBannerLoadError(false);
+                            deleteBannerAsset('__current__');
+                          }
+                        }).catch(() => {});
                         // Modul poďakovania a IBAN sa neprepisujú z histórie, aby ostali globálne
                         // setEnableThankYouModule(item.enableThankYouModule || false);
                         // setThankYouText(item.thankYouText || (t as any).defaultThankYouText);
@@ -2948,11 +3129,21 @@ if %ERRORLEVEL% neq 0 (
                         <span>{t.historyGeneratedFor} {item.gameVersion}</span>
                         <span>{t.historyTranslation} {item.translationVersion}</span>
                       </div>
+                      {(item.hasSavedBanner || item.bannerSourcePath) && (
+                        <div className="text-[9px] text-[#8FA882] mt-1 flex items-center gap-1.5 truncate">
+                          <ImageIcon size={10} className="shrink-0 text-[#9EBA8D]" />
+                          <span className="truncate font-mono">{item.bannerSourcePath || 'banner.jpg'}</span>
+                          <span className="shrink-0 px-1 py-0.2 bg-[#23321D] border border-[#3E4B37]/70 rounded text-[8px] uppercase text-[#C4D8B9]">
+                            {item.fullWindowBackground ? 'Celé okno' : 'Hlavička'}
+                          </span>
+                        </div>
+                      )}
                     </div>
                     <button 
                       onClick={(e) => {
                         e.stopPropagation();
                         if (window.confirm(`${t.historyDeleteSettings} "${item.gameName}"?`)) {
+                          deleteBannerAsset(item.id);
                           setHistory(prev => {
                             const updated = prev.filter(h => h.id !== item.id);
                             localStorage.setItem('gameSettingsHistory', JSON.stringify(updated));
@@ -3852,28 +4043,119 @@ if %ERRORLEVEL% neq 0 (
             </div>
 
             {bannerPreview && (
-              <div className="mb-4 aspect-[4/1] w-full rounded-md overflow-hidden bg-black/50 border border-[#3E4B37] relative group">
-                {bannerLoadError ? (
-                  <div className="w-full h-full flex flex-col items-center justify-center bg-red-900/20 text-[#919B82] p-2 text-center">
-                    <span className="text-2xl mb-1">⚠️</span>
-                    <span className="text-[10px] uppercase tracking-wider">{t.bannerError}</span>
+              <div className="mb-4 space-y-2">
+                <div className="aspect-[4/1] w-full rounded-md overflow-hidden bg-black/50 border border-[#3E4B37] relative group">
+                  {bannerLoadError ? (
+                    <div className="w-full h-full flex flex-col items-center justify-center bg-red-900/20 text-[#919B82] p-2 text-center">
+                      <span className="text-2xl mb-1">⚠️</span>
+                      <span className="text-[10px] uppercase tracking-wider">{t.bannerError}</span>
+                    </div>
+                  ) : (
+                    <img
+                      src={bannerPreview}
+                      alt="Banner Preview"
+                      className="w-full h-full object-cover opacity-85"
+                      style={{ objectPosition: `${bannerPosition.x}% ${bannerPosition.y}%` }}
+                      onError={() => setBannerLoadError(true)}
+                    />
+                  )}
+                  <div className="absolute inset-0 bg-black/70 flex items-center justify-center gap-4 opacity-0 group-hover:opacity-100 transition-opacity">
+                    <button 
+                      onClick={() => {
+                        isNewBannerUploadRef.current = false;
+                        setCropImgSrc(originalBannerSrc || bannerPreview || '');
+                        setCropModalOpen(true);
+                      }}
+                      className="px-4 py-2 bg-[#3E4B37] hover:bg-[#4C5B43] text-[#F5F7F2] text-xs font-bold uppercase tracking-wider rounded transition-colors cursor-pointer"
+                    >
+                      {t.editBtn}
+                    </button>
+                    <button 
+                      onClick={() => {
+                        setBannerPreview(null);
+                        setBannerFile(null);
+                        setOriginalBannerSrc('');
+                        setCropImgSrc('');
+                        setBannerSourcePath('');
+                        setBannerCrop(undefined);
+                        setBannerPosition({ x: 50, y: 50 });
+                        setBannerLoadError(false);
+                        deleteBannerAsset('__current__');
+                      }}
+                      className="px-4 py-2 bg-red-900/80 hover:bg-red-800 text-white text-xs font-bold uppercase tracking-wider rounded transition-colors cursor-pointer"
+                    >
+                      {t.deleteBtn}
+                    </button>
                   </div>
-                ) : (
-                  <img src={bannerPreview} alt="Banner Preview" className="w-full h-full object-cover opacity-80" onError={() => setBannerLoadError(true)} />
-                )}
-                <div className="absolute inset-0 bg-black/70 flex items-center justify-center gap-4 opacity-0 group-hover:opacity-100 transition-opacity">
-                  <button 
-                    onClick={() => setCropModalOpen(true)}
-                    className="px-4 py-2 bg-[#3E4B37] hover:bg-[#4C5B43] text-[#F5F7F2] text-xs font-bold uppercase tracking-wider rounded transition-colors"
-                  >
-                    {t.editBtn}
-                  </button>
-                  <button 
-                    onClick={() => { setBannerPreview(null); setBannerFile(null); setBannerLoadError(false); }}
-                    className="px-4 py-2 bg-red-900/80 hover:bg-red-800 text-white text-xs font-bold uppercase tracking-wider rounded transition-colors"
-                  >
-                    {t.deleteBtn}
-                  </button>
+                </div>
+
+                {/* Uložená cesta k banneru, umiestnenie, pozícia a výrez */}
+                <div className="bg-[#0D120C] border border-[#273522] rounded-md p-2.5 space-y-2">
+                  <div className="space-y-1">
+                    <label className="flex items-center justify-between text-[9px] uppercase tracking-wider text-[#8FA185]">
+                      <span>Cesta / súbor bannera</span>
+                      <span className="text-[#6F8267] font-mono">
+                        {fullWindowBackground ? 'Celé okno' : 'Hlavička'}
+                      </span>
+                    </label>
+                    <input
+                      type="text"
+                      value={bannerSourcePath}
+                      onChange={(e) => setBannerSourcePath(e.target.value)}
+                      placeholder="napr. D:\Preklady\Hra\banner.jpg"
+                      className="w-full bg-[#131A11] border border-[#3E4B37]/80 text-[#F5F7F2] rounded px-2 py-1 text-[10px] font-mono focus:outline-none focus:border-[#919B82] transition-colors"
+                    />
+                  </div>
+
+                  <div className="grid grid-cols-2 gap-2">
+                    <div className="space-y-0.5">
+                      <div className="flex justify-between text-[9px] text-[#919B82]">
+                        <span>Pozícia X</span>
+                        <span className="font-mono">{bannerPosition.x}%</span>
+                      </div>
+                      <input
+                        type="range"
+                        min={0}
+                        max={100}
+                        value={bannerPosition.x}
+                        onChange={(e) => setBannerPosition(prev => ({ ...prev, x: Number(e.target.value) }))}
+                        className="w-full accent-[#6C855E] h-1 cursor-pointer"
+                      />
+                    </div>
+                    <div className="space-y-0.5">
+                      <div className="flex justify-between text-[9px] text-[#919B82]">
+                        <span>Pozícia Y</span>
+                        <span className="font-mono">{bannerPosition.y}%</span>
+                      </div>
+                      <input
+                        type="range"
+                        min={0}
+                        max={100}
+                        value={bannerPosition.y}
+                        onChange={(e) => setBannerPosition(prev => ({ ...prev, y: Number(e.target.value) }))}
+                        className="w-full accent-[#6C855E] h-1 cursor-pointer"
+                      />
+                    </div>
+                  </div>
+
+                  {bannerCrop && (
+                    <div className="flex items-center justify-between text-[9px] text-[#6F8267] font-mono pt-1 border-t border-[#232F1E]">
+                      <span>
+                        Výrez: X {Math.round(bannerCrop.x)}%, Y {Math.round(bannerCrop.y)}% ({Math.round(bannerCrop.width)}% × {Math.round(bannerCrop.height)}%)
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          isNewBannerUploadRef.current = false;
+                          setCropImgSrc(originalBannerSrc || bannerPreview || '');
+                          setCropModalOpen(true);
+                        }}
+                        className="text-[#9EBA8D] hover:text-[#F5F7F2] underline cursor-pointer font-sans"
+                      >
+                        Upraviť výrez
+                      </button>
+                    </div>
+                  )}
                 </div>
               </div>
             )}
@@ -4066,7 +4348,13 @@ if %ERRORLEVEL% neq 0 (
             {fullWindowBackground && (
               <div className="absolute inset-0 z-0">
                 {bannerPreview && !bannerLoadError ? (
-                  <img src={bannerPreview} alt="Full Banner" className="w-full h-full object-cover" onError={() => setBannerLoadError(true)} />
+                  <img
+                    src={bannerPreview}
+                    alt="Full Banner"
+                    className="w-full h-full object-cover"
+                    style={{ objectPosition: `${bannerPosition.x}% ${bannerPosition.y}%` }}
+                    onError={() => setBannerLoadError(true)}
+                  />
                 ) : (
                   <div className="w-full h-full bg-gradient-to-br from-[#1A2416] to-[#3E4B37] flex items-center justify-center">
                     {bannerLoadError && <span className="text-[#F5F7F2]/30 uppercase text-[10px] md:text-xs tracking-widest bg-black/20 px-3 py-1.5 md:px-4 md:py-2 rounded font-bold">⚠️ Chyba obrázka</span>}
@@ -4091,7 +4379,13 @@ if %ERRORLEVEL% neq 0 (
               {!fullWindowBackground && (
                 <div className="w-full h-full bg-gradient-to-br from-[#1A2416] to-[#3E4B37] flex items-center justify-center overflow-hidden">
                   {bannerPreview && !bannerLoadError ? (
-                    <img src={bannerPreview} alt="Banner" className="w-full h-full object-cover" onError={() => setBannerLoadError(true)} />
+                    <img
+                      src={bannerPreview}
+                      alt="Banner"
+                      className="w-full h-full object-cover"
+                      style={{ objectPosition: `${bannerPosition.x}% ${bannerPosition.y}%` }}
+                      onError={() => setBannerLoadError(true)}
+                    />
                   ) : (
                     <div className="flex flex-col items-center justify-center h-full relative z-10 w-full px-4 text-center">
                       {bannerLoadError && <span className="text-[#F5F7F2]/30 uppercase text-[9px] tracking-widest bg-black/20 px-2 py-1 rounded mb-1 font-bold">⚠️ Chyba obrázka</span>}
@@ -4456,8 +4750,12 @@ if %ERRORLEVEL% neq 0 (
             <div className="p-4 border-b border-[#3E4B37]/30 flex justify-between items-center bg-[#0D110C]">
               <h3 className="text-[#F5F7F2] font-bold uppercase tracking-wider text-sm">{t.cropTitle}</h3>
               <button 
-                onClick={() => setCropModalOpen(false)}
-                className="text-[#919B82] hover:text-[#F5F7F2] transition-colors text-sm font-semibold uppercase tracking-wider"
+                onClick={() => {
+                  pendingBannerPathRef.current = '';
+                  isNewBannerUploadRef.current = false;
+                  setCropModalOpen(false);
+                }}
+                className="text-[#919B82] hover:text-[#F5F7F2] transition-colors text-sm font-semibold uppercase tracking-wider cursor-pointer"
               >
                 {t.cropCancel}
               </button>
@@ -4475,10 +4773,19 @@ if %ERRORLEVEL% neq 0 (
                 </ReactCrop>
               )}
             </div>
-            <div className="p-4 border-t border-[#3E4B37]/30 bg-[#0D110C] flex justify-end">
+            <div className="p-4 border-t border-[#3E4B37]/30 bg-[#0D110C] flex items-center justify-between gap-4">
+              <div className="text-[10px] text-[#919B82] font-mono">
+                {crop && crop.width && crop.height ? (
+                  <span>
+                    Umiestnenie: {fullWindowBackground ? 'Celé okno (540×460)' : 'Hlavička (540×140)'} • X {Math.round(crop.x)}%, Y {Math.round(crop.y)}% ({Math.round(crop.width)}% × {Math.round(crop.height)}%)
+                  </span>
+                ) : (
+                  <span>Umiestnenie: {fullWindowBackground ? 'Celé okno' : 'Hlavička'}</span>
+                )}
+              </div>
               <button
                 onClick={handleSaveCrop}
-                className="bg-[#3E4B37] text-[#F5F7F2] px-6 py-2 rounded-[6px] font-bold text-sm uppercase tracking-widest hover:bg-[#4d5c44] transition-colors cursor-pointer"
+                className="bg-[#3E4B37] text-[#F5F7F2] px-6 py-2 rounded-[6px] font-bold text-sm uppercase tracking-widest hover:bg-[#4d5c44] transition-colors cursor-pointer shrink-0"
               >
                 {t.cropApply}
               </button>
