@@ -105,7 +105,7 @@ export function generatePyQtInstallerScript(options: PyInstallerScriptOptions): 
     'from PyQt6.QtWidgets import (QApplication, QMainWindow, QWidget, QVBoxLayout, QHBoxLayout,',
     '                             QLabel, QPushButton, QProgressBar, QFileDialog, QMessageBox,',
     '                             QFrame, QGraphicsDropShadowEffect, QScrollArea, QDialog)',
-    'from PyQt6.QtCore import Qt, QPoint, QPointF, QRect, QRectF, QPropertyAnimation, QEasingCurve, pyqtProperty, pyqtSignal, QThread',
+    'from PyQt6.QtCore import Qt, QPoint, QPointF, QRect, QRectF, QPropertyAnimation, QEasingCurve, QTimer, pyqtProperty, pyqtSignal, QThread',
     'from PyQt6.QtGui import QColor, QPainter, QPainterPath, QPen, QBrush, QFont, QPixmap, QIcon, QLinearGradient',
   ];
 
@@ -571,6 +571,106 @@ class ThankYouDialog(QDialog):
         layout.addWidget(close_btn)
 `;
 
+  // Luxury animated ProgressBar subclass matching user's chosen progressBarStyle
+  const luxuryProgressBarClass = `
+class LuxuryProgressBar(QProgressBar):
+    def __init__(self, style_variant="${effects.progressBarStyle || 'luxury-sheen'}", accent="${colorAccent}", surface="${colorSurface}", parent=None):
+        super().__init__(parent)
+        self.style_variant = style_variant
+        self.accent_color = QColor(accent)
+        self.surface_color = QColor(surface)
+        self.setFixedHeight(10)
+        self.setTextVisible(False)
+        self._phase = 0.0
+        if self.style_variant != "classic-clean":
+            self._anim_timer = QTimer(self)
+            self._anim_timer.timeout.connect(self._tick_anim)
+            self._anim_timer.start(24)
+
+    def _tick_anim(self):
+        self._phase = (self._phase + 0.025) % 1.0
+        if self.value() > self.minimum():
+            self.update()
+
+    def paintEvent(self, event):
+        painter = QPainter(self)
+        painter.setRenderHint(QPainter.RenderHint.Antialiasing)
+        rect = self.rect()
+        radius = rect.height() / 2.0
+
+        # Track background
+        track_path = QPainterPath()
+        track_path.addRoundedRect(QRectF(rect.adjusted(0, 0, -1, -1)), radius, radius)
+        painter.fillPath(track_path, self.surface_color)
+        border_col = QColor(self.accent_color)
+        border_col.setAlpha(90)
+        painter.setPen(QPen(border_col, 1))
+        painter.drawPath(track_path)
+
+        span = max(1, self.maximum() - self.minimum())
+        ratio = max(0.0, min(1.0, (self.value() - self.minimum()) / float(span)))
+        fill_w = rect.width() * ratio
+        if fill_w <= 1.0:
+            return
+
+        fill_rect = QRectF(0, 0, fill_w, rect.height())
+        fill_path = QPainterPath()
+        fill_path.addRoundedRect(fill_rect, radius, radius)
+        painter.setClipPath(fill_path)
+
+        # Base metallic gradient
+        grad = QLinearGradient(0, 0, fill_w, 0)
+        grad.setColorAt(0.0, self.accent_color)
+        grad.setColorAt(0.7, self.accent_color.lighter(132))
+        grad.setColorAt(1.0, self.accent_color.lighter(165) if self.style_variant != "classic-clean" else self.accent_color.lighter(132))
+        painter.fillRect(fill_rect, grad)
+
+        # Top glass highlight
+        spec = QLinearGradient(0, 0, 0, rect.height() * 0.48)
+        spec.setColorAt(0.0, QColor(255, 255, 255, 85))
+        spec.setColorAt(1.0, QColor(255, 255, 255, 8))
+        painter.fillRect(QRectF(0, 0, fill_w, rect.height() * 0.48), spec)
+
+        # Animated overlay according to selected style
+        if self.style_variant == "luxury-sheen":
+            beam_w = max(55.0, rect.width() * 0.25)
+            bx = -beam_w + self._phase * (rect.width() + beam_w * 2)
+            sheen = QLinearGradient(bx, 0, bx + beam_w, 0)
+            sheen.setColorAt(0.0, QColor(255, 255, 255, 0))
+            sheen.setColorAt(0.5, QColor(255, 255, 255, 150))
+            sheen.setColorAt(1.0, QColor(255, 255, 255, 0))
+            painter.fillRect(QRectF(bx, 0, beam_w, rect.height()), sheen)
+        elif self.style_variant == "liquid-energy":
+            wave_w = max(80.0, rect.width() * 0.35)
+            wx = -wave_w + self._phase * (rect.width() + wave_w * 1.6)
+            wave = QLinearGradient(wx, 0, wx + wave_w, 0)
+            wave.setColorAt(0.0, QColor(255, 255, 255, 0))
+            wave.setColorAt(0.5, QColor(255, 255, 255, 175))
+            wave.setColorAt(1.0, QColor(255, 255, 255, 0))
+            painter.fillRect(QRectF(wx, 0, wave_w, rect.height()), wave)
+        elif self.style_variant == "kinetic-stripes":
+            offset = self._phase * 24.0
+            painter.setPen(Qt.PenStyle.NoPen)
+            painter.setBrush(QColor(255, 255, 255, 72))
+            x = -24.0 + offset
+            while x < fill_w + 24.0:
+                poly = QPainterPath()
+                poly.moveTo(x, rect.height())
+                poly.lineTo(x + 9, rect.height())
+                poly.lineTo(x + 17, 0)
+                poly.lineTo(x + 8, 0)
+                poly.closeSubpath()
+                painter.drawPath(poly)
+                x += 24.0
+
+        # Leading glowing edge
+        if self.style_variant != "classic-clean" and fill_w > 6:
+            tip = QLinearGradient(fill_w - 10, 0, fill_w, 0)
+            tip.setColorAt(0.0, QColor(255, 255, 255, 0))
+            tip.setColorAt(1.0, QColor(255, 255, 255, 230))
+            painter.fillRect(QRectF(fill_w - 10, 0, 10, rect.height()), tip)
+`;
+
   // MainWindow class
   const mainWindowClass = `
 class AegisMainWindow(QMainWindow):
@@ -579,6 +679,15 @@ class AegisMainWindow(QMainWindow):
         self.setWindowTitle("${loc.title}")
         self.setFixedSize(700, 520)
         self.target_game_path = self.detect_game_path()
+        ${effects.windowTransitions ? `
+        self.setWindowOpacity(0.0)
+        self._fade_in_anim = QPropertyAnimation(self, b"windowOpacity")
+        self._fade_in_anim.setDuration(280)
+        self._fade_in_anim.setStartValue(0.0)
+        self._fade_in_anim.setEndValue(1.0)
+        self._fade_in_anim.setEasingCurve(QEasingCurve.Type.OutCubic)
+        QTimer.singleShot(10, self._fade_in_anim.start)
+        ` : ''}
 
         # Main styling
         self.setStyleSheet("""
@@ -683,21 +792,12 @@ class AegisMainWindow(QMainWindow):
         path_layout.addLayout(path_sel_row)
         main_layout.addWidget(path_card)
 
-        # Progress bar
-        self.prog_bar = QProgressBar()
-        self.prog_bar.setFixedHeight(8)
-        self.prog_bar.setTextVisible(False)
-        self.prog_bar.setStyleSheet("""
-            QProgressBar {
-                background-color: ${colorSurface};
-                border: 1px solid #3E4B37;
-                border-radius: 2px;
-            }
-            QProgressBar::chunk {
-                background-color: ${colorAccent};
-                border-radius: 2px;
-            }
-        """)
+        # Luxury Animated Progress bar
+        self.prog_bar = LuxuryProgressBar(
+            style_variant="${effects.progressBarStyle || 'luxury-sheen'}",
+            accent="${colorAccent}",
+            surface="${colorSurface}"
+        )
         self.status_lbl = QLabel("${loc.readyLbl}")
         self.status_lbl.setFont(QFont("Arial", 9))
         self.status_lbl.setStyleSheet("color: ${textColorSecondary};")
@@ -822,6 +922,7 @@ if __name__ == '__main__':
     '# Modern PyQt6 Installer with Active Modular Effects',
     ...pyImports,
     ...effectClasses,
+    luxuryProgressBarClass,
     installerWorkerClass,
     thankYouDialog,
     mainWindowClass,

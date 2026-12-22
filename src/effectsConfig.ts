@@ -1,18 +1,35 @@
-// Definition of the 10 installer effects
+export type ProgressBarStyle =
+  | 'luxury-sheen'
+  | 'liquid-energy'
+  | 'kinetic-stripes'
+  | 'classic-clean';
+
+export const PROGRESS_BAR_STYLES: ProgressBarStyle[] = [
+  'luxury-sheen',
+  'liquid-energy',
+  'kinetic-stripes',
+  'classic-clean',
+];
+
+// Definition of installer visual & motion effects
 export interface InstallerEffectConfig {
-  rippleEffect: boolean;             // 1. Ripple Effect (Vlnová animácia pri kliknutí z bodu dotyku)
-  hoverGlowShimmer: boolean;         // 2. Hover Glow / Shimmer (Svetelný reflex prechádzajúci cez tlačidlo)
-  pressedDepthOffset: boolean;       // 3. Pressed Depth Offset (Fyzické stlačenie a posun textu smerom dovnútra)
-  neonPulseBorder: boolean;          // 4. Neon Pulse / Breathing Border (Jemné pulzovanie okrajov tlačidla)
-  soundClickFeedback: boolean;       // 5. Sound Click Feedback (Prehratie mechanického/sci-fi zvuku pri kliknutí)
-  successParticleBurst: boolean;     // 6. Success Particle Burst (Časticová animácia po dokončení inštalácie)
-  scaleBounceOnHover: boolean;       // 7. Scale Bounce on Hover (Mierne zväčšenie tlačidla pri nájazde)
-  shakeErrorAnimation: boolean;      // 8. Shake Error Animation (Zatresenie tlačidlom pri chybe)
-  glassmorphismBlur: boolean;        // 9. Glassmorphism Blur Highlight (Sklenený rozostrený odlesk)
-  smoothColorFade: boolean;          // 10. Smooth Color Fade Transition (Plynulý prechod farieb)
+  progressBarStyle: ProgressBarStyle; // Štýl animovaného priebehu inštalácie (Progress Bar)
+  windowTransitions: boolean;         // Plynulé otvorenie okna a animované prechody obrazoviek
+  rippleEffect: boolean;              // 1. Ripple Effect (Vlnová animácia pri kliknutí z bodu dotyku)
+  hoverGlowShimmer: boolean;          // 2. Hover Glow / Shimmer (Svetelný reflex prechádzajúci cez tlačidlo)
+  pressedDepthOffset: boolean;        // 3. Pressed Depth Offset (Fyzické stlačenie a posun textu smerom dovnútra)
+  neonPulseBorder: boolean;           // 4. Neon Pulse / Breathing Glow (Jemné pulzujúce svetlo na hlavnom tlačidle)
+  soundClickFeedback: boolean;        // 5. Sound Click Feedback (Prehratie mechanického/sci-fi zvuku pri kliknutí)
+  successParticleBurst: boolean;      // 6. Success Particle Burst (Časticová animácia po dokončení inštalácie)
+  scaleBounceOnHover: boolean;        // 7. Scale Bounce on Hover (Jemné nadvihnutie a zväčšenie tlačidla pri nájazde)
+  shakeErrorAnimation: boolean;       // 8. Shake Error Animation (Zatresenie tlačidlom pri chybe)
+  glassmorphismBlur: boolean;         // 9. Glassmorphism Blur Highlight (Sklenený rozostrený odlesk)
+  smoothColorFade: boolean;           // 10. Smooth Color Fade Transition (Plynulý prechod farieb)
 }
 
 export const DEFAULT_EFFECTS_CONFIG: InstallerEffectConfig = {
+  progressBarStyle: 'luxury-sheen',
+  windowTransitions: true,
   rippleEffect: true,
   hoverGlowShimmer: true,
   pressedDepthOffset: true,
@@ -32,7 +49,11 @@ export function loadStoredEffects(): InstallerEffectConfig {
     const raw = localStorage.getItem(STORAGE_KEY_EFFECTS);
     if (raw) {
       const parsed = JSON.parse(raw);
-      return { ...DEFAULT_EFFECTS_CONFIG, ...parsed };
+      const merged: InstallerEffectConfig = { ...DEFAULT_EFFECTS_CONFIG, ...parsed };
+      if (!PROGRESS_BAR_STYLES.includes(merged.progressBarStyle)) {
+        merged.progressBarStyle = DEFAULT_EFFECTS_CONFIG.progressBarStyle;
+      }
+      return merged;
     }
   } catch (e) {
     console.error('Failed to parse stored installer effects config', e);

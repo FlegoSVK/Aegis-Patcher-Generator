@@ -48,15 +48,15 @@ body {
 
 @keyframes shimmer-anim {
   0% {
-    transform: translateX(-100%) skewX(-20deg);
+    transform: translateX(-120%) skewX(-22deg);
   }
   100% {
-    transform: translateX(200%) skewX(-20deg);
+    transform: translateX(220%) skewX(-22deg);
   }
 }
 
 .animate-shimmer {
-  animation: shimmer-anim 0.8s ease-in-out forwards;
+  animation: shimmer-anim 0.72s cubic-bezier(0.16, 1, 0.3, 1) forwards;
 }
 
 @keyframes shake-anim {
@@ -68,3 +68,137 @@ body {
 .animate-shake {
   animation: shake-anim 0.35s ease-in-out;
 }
+
+/* Luxury Progress Bar Motion Keyframes (Live Preview & Style Cards) */
+@keyframes progress-sheen-sweep {
+  0% {
+    transform: translateX(-140%) skewX(-24deg);
+  }
+  100% {
+    transform: translateX(340%) skewX(-24deg);
+  }
+}
+
+.animate-progress-sheen {
+  animation: progress-sheen-sweep 1.85s cubic-bezier(0.4, 0, 0.2, 1) infinite;
+}
+
+@keyframes progress-liquid-wave {
+  0% {
+    transform: translateX(-60%);
+    opacity: 0.45;
+  }
+  50% {
+    opacity: 0.9;
+  }
+  100% {
+    transform: translateX(160%);
+    opacity: 0.45;
+  }
+}
+
+.animate-progress-liquid {
+  animation: progress-liquid-wave 2.1s ease-in-out infinite;
+}
+
+@keyframes progress-stripes-slide {
+  0% {
+    background-position: 0 0;
+  }
+  100% {
+    background-position: 28px 0;
+  }
+}
+
+.animate-progress-stripes {
+  animation: progress-stripes-slide 0.75s linear infinite;
+}
+
+@keyframes progress-tip-breathe {
+  0%, 100% {
+    opacity: 0.7;
+    transform: scaleY(0.95);
+  }
+  50% {
+    opacity: 1;
+    transform: scaleY(1.12);
+  }
+}
+
+.animate-progress-tip {
+  animation: progress-tip-breathe 1.3s ease-in-out infinite;
+}
+
+/* Real outer breathing glow halo for primary Install button (no opacity dimming!) */
+@keyframes install-glow-breathe {
+  0%, 100% {
+    box-shadow: 0 0 8px 0 var(--aegis-glow-soft, rgba(145, 155, 130, 0.35)),
+                inset 0 1px 0 rgba(255, 255, 255, 0.16);
+  }
+  50% {
+    box-shadow: 0 0 20px 3px var(--aegis-glow-strong, rgba(145, 155, 130, 0.75)),
+                inset 0 1px 0 rgba(255, 255, 255, 0.32);
+  }
+}
+
+.animate-install-glow {
+  animation: install-glow-breathe 2.2s ease-in-out infinite;
+}
+
+/* Smooth Installer Window & Overlay Entrance Transitions */
+@keyframes preview-window-enter {
+  0% {
+    opacity: 0;
+    transform: translateY(12px) scale(0.975);
+  }
+  100% {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+.animate-preview-window {
+  animation: preview-window-enter 0.32s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+}
+
+@keyframes preview-overlay-enter {
+  0% {
+    opacity: 0;
+  }
+  100% {
+    opacity: 1;
+  }
+}
+
+.animate-preview-overlay {
+  animation: preview-overlay-enter 0.22s ease-out forwards;
+}
+
+@keyframes preview-card-enter {
+  0% {
+    opacity: 0;
+    transform: translateY(10px) scale(0.96);
+  }
+  100% {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+.animate-preview-card {
+  animation: preview-card-enter 0.26s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .animate-progress-sheen,
+  .animate-progress-liquid,
+  .animate-progress-stripes,
+  .animate-progress-tip,
+  .animate-install-glow,
+  .animate-preview-window,
+  .animate-preview-overlay,
+  .animate-preview-card {
+    animation: none !important;
+  }
+}
+

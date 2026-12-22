@@ -5,6 +5,7 @@ import { FileList } from './components/FileList';
 import { EffectsSection } from './components/EffectsSection';
 import { EffectButton } from './components/EffectButton';
 import { ParticleBurst } from './components/ParticleBurst';
+import { LuxuryProgressBar } from './components/LuxuryProgressBar';
 import { AegisLogo } from './components/AegisLogo';
 import { translations, Language } from './translations';
 import { 
@@ -30,6 +31,17 @@ import {
   ExtractedThemePalette
 } from './colorExtractor';
 import { CodeViewerPanel } from './components/CodeViewerPanel';
+import { generateWindowsIco } from './icoGenerator';
+import {
+  NativeCSharpOptions,
+  NativePlatformType,
+  generateNativeCSharpWpfCode,
+  generateAssemblyInfoCs,
+  generateAppManifest,
+  generateBuildExeBatchScript,
+  generateNativeExeReadme,
+  generateSafeExeBaseName,
+} from './csharpWpfGenerator';
 import { 
   Package, 
   Image as ImageIcon, 
@@ -48,7 +60,11 @@ import {
   Wand2,
   Monitor,
   Sun,
-  Moon
+  Moon,
+  Play,
+  Square,
+  RotateCcw,
+  ShieldCheck
 } from 'lucide-react';
 import { motion, AnimatePresence } from 'motion/react';
 import ReactCrop, { type Crop, PixelCrop, centerCrop, makeAspectCrop } from 'react-image-crop';
@@ -288,7 +304,7 @@ export default function App() {
   const [isPostToolDragActive, setIsPostToolDragActive] = useState(false);
   const [previewStep, setPreviewStep] = useState<1 | 2 | 3 | 4 | 'update'>(1);
   const [activeSidebarTab, setActiveSidebarTab] = useState<'project' | 'visual' | 'platforms' | 'files'>('project');
-  const [rightPanelMode, setRightPanelMode] = useState<'preview' | 'code'>('preview');
+  const [rightPanelMode, setRightPanelMode] = useState<'preview' | 'code' | 'csharp'>('preview');
   const [previewBackdrop, setPreviewBackdrop] = useState<'studio' | 'desktop'>('studio');
   const [bannerAnalysis, setBannerAnalysis] = useState<BannerColorAnalysis | null>(null);
   const [appliedThemeFeedback, setAppliedThemeFeedback] = useState<string>('');
@@ -424,6 +440,8 @@ export default function App() {
     }
   };
   const [isGenerating, setIsGenerating] = useState(false);
+  const [isGeneratingExe, setIsGeneratingExe] = useState(false);
+  const [exeExportNotice, setExeExportNotice] = useState<{ type: 'error' | 'warn' | 'success'; text: string } | null>(null);
   const [successMessage, setSuccessMessage] = useState('');
 
   const handleRemoveFile = (index: number) => {
@@ -510,6 +528,72 @@ export default function App() {
   const [installerEffects, setInstallerEffects] = useState<InstallerEffectConfig>(() => loadStoredEffects());
   const [shakePreviewTrigger, setShakePreviewTrigger] = useState(false);
   const [previewBurstActive, setPreviewBurstActive] = useState(false);
+  const [isSimulatingInstall, setIsSimulatingInstall] = useState(false);
+  const [simulatedProgress, setSimulatedProgress] = useState(0);
+  const [previewWindowAnimKey, setPreviewWindowAnimKey] = useState(0);
+  const simFrameRef = useRef<number | null>(null);
+
+  const stopSimulatedInstall = (resetProgress = true) => {
+    if (simFrameRef.current !== null) {
+      cancelAnimationFrame(simFrameRef.current);
+      simFrameRef.current = null;
+    }
+    setIsSimulatingInstall(false);
+    if (resetProgress) {
+      setSimulatedProgress(0);
+    }
+  };
+
+  const startSimulatedInstall = () => {
+    if (isSimulatingInstall) {
+      stopSimulatedInstall(true);
+      setPreviewStep(1);
+      return;
+    }
+    stopSimulatedInstall(true);
+    setPreviewStep(1);
+    setIsSimulatingInstall(true);
+    setSimulatedProgress(1);
+
+    const durationMs = 3400;
+    const startTime = performance.now();
+
+    const tick = (now: number) => {
+      const elapsed = now - startTime;
+      const tNorm = Math.min(1, elapsed / durationMs);
+      // Smooth realistic ease with slight acceleration through middle files
+      const eased = tNorm < 0.12
+        ? (tNorm / 0.12) * 0.12
+        : tNorm < 0.85
+          ? 0.12 + ((tNorm - 0.12) / 0.73) * 0.76
+          : 0.88 + (1 - Math.pow(1 - (tNorm - 0.85) / 0.15, 2)) * 0.12;
+      const pct = Math.min(100, Math.round(eased * 100));
+      setSimulatedProgress(pct);
+
+      if (tNorm < 1) {
+        simFrameRef.current = requestAnimationFrame(tick);
+      } else {
+        simFrameRef.current = null;
+        setIsSimulatingInstall(false);
+        setSimulatedProgress(100);
+        setPreviewStep(2);
+        if (installerEffects.successParticleBurst) {
+          setPreviewBurstActive(true);
+          setTimeout(() => setPreviewBurstActive(false), 1400);
+        }
+      }
+    };
+
+    simFrameRef.current = requestAnimationFrame(tick);
+  };
+
+  useEffect(() => {
+    return () => {
+      if (simFrameRef.current !== null) {
+        cancelAnimationFrame(simFrameRef.current);
+      }
+    };
+  }, []);
 
   const handleEffectsChange = (newEffects: InstallerEffectConfig) => {
     setInstallerEffects(newEffects);
@@ -1112,6 +1196,140 @@ export default function App() {
 
     const accentHex = eColorAccent.replace('#', '');
     const accentHover = `#4C${accentHex}`; // Some translucency
+    const accentTrackBorder = `#55${accentHex}`;
+    const lightenWpfHex = (hexRaw: string, factor: number) => {
+      const clean = (hexRaw || '3E4B37').replace('#', '').trim();
+      const full = clean.length === 3
+        ? clean.split('').map(c => c + c).join('')
+        : clean.padEnd(6, '0').slice(0, 6);
+      const r = Math.min(255, Math.round((parseInt(full.slice(0, 2), 16) || 62) + (255 - (parseInt(full.slice(0, 2), 16) || 62)) * factor));
+      const g = Math.min(255, Math.round((parseInt(full.slice(2, 4), 16) || 75) + (255 - (parseInt(full.slice(2, 4), 16) || 75)) * factor));
+      const b = Math.min(255, Math.round((parseInt(full.slice(4, 6), 16) || 55) + (255 - (parseInt(full.slice(4, 6), 16) || 55)) * factor));
+      return `#${r.toString(16).padStart(2, '0')}${g.toString(16).padStart(2, '0')}${b.toString(16).padStart(2, '0')}`.toUpperCase();
+    };
+    const accentMidLight = lightenWpfHex(accentHex, 0.38);
+    const accentBrightCore = lightenWpfHex(accentHex, 0.7);
+    const progressStyle = activeEffects.progressBarStyle || 'luxury-sheen';
+
+    const progressIndicatorMotionXaml =
+      progressStyle === 'luxury-sheen'
+        ? `
+                                <Rectangle Width="110" HorizontalAlignment="Left" IsHitTestVisible="False" RenderTransformOrigin="0.5,0.5">
+                                    <Rectangle.Fill>
+                                        <LinearGradientBrush StartPoint="0,0" EndPoint="1,0">
+                                            <GradientStop Color="#00FFFFFF" Offset="0.0"/>
+                                            <GradientStop Color="#9AFFFFFF" Offset="0.5"/>
+                                            <GradientStop Color="#00FFFFFF" Offset="1.0"/>
+                                        </LinearGradientBrush>
+                                    </Rectangle.Fill>
+                                    <Rectangle.RenderTransform>
+                                        <TransformGroup>
+                                            <SkewTransform AngleX="-24"/>
+                                            <TranslateTransform x:Name="SheenTx" X="-140"/>
+                                        </TransformGroup>
+                                    </Rectangle.RenderTransform>
+                                    <Rectangle.Triggers>
+                                        <EventTrigger RoutedEvent="FrameworkElement.Loaded">
+                                            <BeginStoryboard>
+                                                <Storyboard RepeatBehavior="Forever">
+                                                    <DoubleAnimation Storyboard.TargetName="SheenTx" Storyboard.TargetProperty="X" From="-140" To="560" Duration="0:0:1.85">
+                                                        <DoubleAnimation.EasingFunction>
+                                                            <CubicEase EasingMode="EaseInOut"/>
+                                                        </DoubleAnimation.EasingFunction>
+                                                    </DoubleAnimation>
+                                                </Storyboard>
+                                            </BeginStoryboard>
+                                        </EventTrigger>
+                                    </Rectangle.Triggers>
+                                </Rectangle>
+                                <Border Width="9" HorizontalAlignment="Right" CornerRadius="4" IsHitTestVisible="False">
+                                    <Border.Background>
+                                        <LinearGradientBrush StartPoint="0,0" EndPoint="1,0">
+                                            <GradientStop Color="#00FFFFFF" Offset="0.0"/>
+                                            <GradientStop Color="#EEFFFFFF" Offset="1.0"/>
+                                        </LinearGradientBrush>
+                                    </Border.Background>
+                                </Border>`
+        : progressStyle === 'liquid-energy'
+          ? `
+                                <Rectangle Width="180" HorizontalAlignment="Left" IsHitTestVisible="False">
+                                    <Rectangle.Fill>
+                                        <LinearGradientBrush StartPoint="0,0" EndPoint="1,0">
+                                            <GradientStop Color="#00FFFFFF" Offset="0.0"/>
+                                            <GradientStop Color="#B5FFFFFF" Offset="0.5"/>
+                                            <GradientStop Color="#00FFFFFF" Offset="1.0"/>
+                                        </LinearGradientBrush>
+                                    </Rectangle.Fill>
+                                    <Rectangle.RenderTransform>
+                                        <TranslateTransform x:Name="LiquidTx" X="-180"/>
+                                    </Rectangle.RenderTransform>
+                                    <Rectangle.Triggers>
+                                        <EventTrigger RoutedEvent="FrameworkElement.Loaded">
+                                            <BeginStoryboard>
+                                                <Storyboard RepeatBehavior="Forever">
+                                                    <DoubleAnimation Storyboard.TargetName="LiquidTx" Storyboard.TargetProperty="X" From="-180" To="560" Duration="0:0:2.1">
+                                                        <DoubleAnimation.EasingFunction>
+                                                            <SineEase EasingMode="EaseInOut"/>
+                                                        </DoubleAnimation.EasingFunction>
+                                                    </DoubleAnimation>
+                                                </Storyboard>
+                                            </BeginStoryboard>
+                                        </EventTrigger>
+                                    </Rectangle.Triggers>
+                                </Rectangle>
+                                <Border x:Name="EnergyTip" Width="12" HorizontalAlignment="Right" CornerRadius="5" IsHitTestVisible="False">
+                                    <Border.Background>
+                                        <LinearGradientBrush StartPoint="0,0" EndPoint="1,0">
+                                            <GradientStop Color="#00FFFFFF" Offset="0.0"/>
+                                            <GradientStop Color="#FFFFFFFF" Offset="1.0"/>
+                                        </LinearGradientBrush>
+                                    </Border.Background>
+                                    <Border.Triggers>
+                                        <EventTrigger RoutedEvent="FrameworkElement.Loaded">
+                                            <BeginStoryboard>
+                                                <Storyboard RepeatBehavior="Forever" AutoReverse="True">
+                                                    <DoubleAnimation Storyboard.TargetName="EnergyTip" Storyboard.TargetProperty="Opacity" From="0.5" To="1.0" Duration="0:0:0.9"/>
+                                                </Storyboard>
+                                            </BeginStoryboard>
+                                        </EventTrigger>
+                                    </Border.Triggers>
+                                </Border>`
+          : progressStyle === 'kinetic-stripes'
+            ? `
+                                <Rectangle IsHitTestVisible="False">
+                                    <Rectangle.Fill>
+                                        <DrawingBrush TileMode="Tile" Viewport="0,0,24,24" ViewportUnits="Absolute" Viewbox="0,0,24,24" ViewboxUnits="Absolute">
+                                            <DrawingBrush.Drawing>
+                                                <GeometryDrawing Brush="#48FFFFFF">
+                                                    <GeometryDrawing.Geometry>
+                                                        <PathGeometry Figures="M 0,24 L 12,24 L 24,0 L 12,0 Z"/>
+                                                    </GeometryDrawing.Geometry>
+                                                </GeometryDrawing>
+                                            </DrawingBrush.Drawing>
+                                            <DrawingBrush.Transform>
+                                                <TranslateTransform x:Name="StripeTx" X="0"/>
+                                            </DrawingBrush.Transform>
+                                        </DrawingBrush>
+                                    </Rectangle.Fill>
+                                    <Rectangle.Triggers>
+                                        <EventTrigger RoutedEvent="FrameworkElement.Loaded">
+                                            <BeginStoryboard>
+                                                <Storyboard RepeatBehavior="Forever">
+                                                    <DoubleAnimation Storyboard.TargetName="StripeTx" Storyboard.TargetProperty="X" From="0" To="24" Duration="0:0:0.75"/>
+                                                </Storyboard>
+                                            </BeginStoryboard>
+                                        </EventTrigger>
+                                    </Rectangle.Triggers>
+                                </Rectangle>
+                                <Border Width="8" HorizontalAlignment="Right" CornerRadius="4" IsHitTestVisible="False">
+                                    <Border.Background>
+                                        <LinearGradientBrush StartPoint="0,0" EndPoint="1,0">
+                                            <GradientStop Color="#00FFFFFF" Offset="0.0"/>
+                                            <GradientStop Color="#CCFFFFFF" Offset="1.0"/>
+                                        </LinearGradientBrush>
+                                    </Border.Background>
+                                </Border>`
+            : '';
 
     const eSupportText = escapeXml(supportText || t.supportTextInput);
     const eChangelog = escapeXml(changelog || '');
@@ -1225,15 +1443,52 @@ try {
             <Setter Property="Template">
                 <Setter.Value>
                     <ControlTemplate TargetType="Button">
-                        <Border Name="border" Background="{TemplateBinding Background}" BorderBrush="{TemplateBinding BorderBrush}" BorderThickness="{TemplateBinding BorderThickness}" CornerRadius="4">
-                            <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center" Margin="{TemplateBinding Padding}"/>
+                        <Border Name="border" Background="{TemplateBinding Background}" BorderBrush="{TemplateBinding BorderBrush}" BorderThickness="{TemplateBinding BorderThickness}" CornerRadius="5" ClipToBounds="True">
+                            <Grid>
+                                ${activeEffects.glassmorphismBlur ? `<Border Height="14" VerticalAlignment="Top" IsHitTestVisible="False">
+                                    <Border.Background>
+                                        <LinearGradientBrush StartPoint="0,0" EndPoint="0,1">
+                                            <GradientStop Color="#2BFFFFFF" Offset="0.0"/>
+                                            <GradientStop Color="#00FFFFFF" Offset="1.0"/>
+                                        </LinearGradientBrush>
+                                    </Border.Background>
+                                </Border>` : ''}
+                                ${activeEffects.hoverGlowShimmer ? `<Rectangle x:Name="BtnSheen" Width="72" HorizontalAlignment="Left" IsHitTestVisible="False" Opacity="0" RenderTransformOrigin="0.5,0.5">
+                                    <Rectangle.Fill>
+                                        <LinearGradientBrush StartPoint="0,0" EndPoint="1,0">
+                                            <GradientStop Color="#00FFFFFF" Offset="0.0"/>
+                                            <GradientStop Color="#72FFFFFF" Offset="0.5"/>
+                                            <GradientStop Color="#00FFFFFF" Offset="1.0"/>
+                                        </LinearGradientBrush>
+                                    </Rectangle.Fill>
+                                    <Rectangle.RenderTransform>
+                                        <TransformGroup>
+                                            <SkewTransform AngleX="-22"/>
+                                            <TranslateTransform x:Name="BtnSheenTx" X="-90"/>
+                                        </TransformGroup>
+                                    </Rectangle.RenderTransform>
+                                </Rectangle>` : ''}
+                                <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center" Margin="{TemplateBinding Padding}"/>
+                            </Grid>
                         </Border>
                         <ControlTemplate.Triggers>
                             <Trigger Property="IsMouseOver" Value="True">
-                                <Setter TargetName="border" Property="Opacity" Value="0.88"/>
+                                <Setter TargetName="border" Property="Opacity" Value="0.94"/>
+                                ${activeEffects.hoverGlowShimmer ? `<Trigger.EnterActions>
+                                    <BeginStoryboard>
+                                        <Storyboard>
+                                            <DoubleAnimation Storyboard.TargetName="BtnSheenTx" Storyboard.TargetProperty="X" From="-90" To="220" Duration="0:0:0.55">
+                                                <DoubleAnimation.EasingFunction>
+                                                    <CubicEase EasingMode="EaseOut"/>
+                                                </DoubleAnimation.EasingFunction>
+                                            </DoubleAnimation>
+                                            <DoubleAnimation Storyboard.TargetName="BtnSheen" Storyboard.TargetProperty="Opacity" From="0.95" To="0.0" Duration="0:0:0.55"/>
+                                        </Storyboard>
+                                    </BeginStoryboard>
+                                </Trigger.EnterActions>` : ''}
                             </Trigger>
                             <Trigger Property="IsPressed" Value="True">
-                                <Setter TargetName="border" Property="Opacity" Value="0.6"/>
+                                <Setter TargetName="border" Property="Opacity" Value="0.72"/>
                             </Trigger>
                             <Trigger Property="IsEnabled" Value="False">
                                 <Setter TargetName="border" Property="Opacity" Value="0.4"/>
@@ -1243,8 +1498,74 @@ try {
                 </Setter.Value>
             </Setter>
         </Style>
+
+        <Style TargetType="ProgressBar">
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="ProgressBar">
+                        <Border x:Name="PART_Track" CornerRadius="5" Background="{TemplateBinding Background}" BorderBrush="${accentTrackBorder}" BorderThickness="1" ClipToBounds="True">
+                            <Grid>
+                                <Border x:Name="PART_Indicator" HorizontalAlignment="Left" CornerRadius="5" ClipToBounds="True">
+                                    <Grid>
+                                        <Border CornerRadius="5">
+                                            <Border.Background>
+                                                <LinearGradientBrush StartPoint="0,0" EndPoint="1,0">
+                                                    <GradientStop Color="${eColorAccent}" Offset="0.0"/>
+                                                    <GradientStop Color="${accentMidLight}" Offset="0.68"/>
+                                                    <GradientStop Color="${progressStyle === 'classic-clean' ? accentMidLight : accentBrightCore}" Offset="1.0"/>
+                                                </LinearGradientBrush>
+                                            </Border.Background>
+                                        </Border>
+                                        <Border Height="4" VerticalAlignment="Top" CornerRadius="5,5,0,0" IsHitTestVisible="False">
+                                            <Border.Background>
+                                                <LinearGradientBrush StartPoint="0,0" EndPoint="0,1">
+                                                    <GradientStop Color="#55FFFFFF" Offset="0.0"/>
+                                                    <GradientStop Color="#06FFFFFF" Offset="1.0"/>
+                                                </LinearGradientBrush>
+                                            </Border.Background>
+                                        </Border>${progressIndicatorMotionXaml}
+                                    </Grid>
+                                </Border>
+                                <Border x:Name="IndeterminateBar" Width="150" HorizontalAlignment="Left" CornerRadius="5" Visibility="Collapsed" IsHitTestVisible="False">
+                                    <Border.Background>
+                                        <LinearGradientBrush StartPoint="0,0" EndPoint="1,0">
+                                            <GradientStop Color="#00${accentHex}" Offset="0.0"/>
+                                            <GradientStop Color="${accentBrightCore}" Offset="0.5"/>
+                                            <GradientStop Color="#00${accentHex}" Offset="1.0"/>
+                                        </LinearGradientBrush>
+                                    </Border.Background>
+                                    <Border.RenderTransform>
+                                        <TranslateTransform x:Name="IndetTx" X="-160"/>
+                                    </Border.RenderTransform>
+                                </Border>
+                            </Grid>
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsIndeterminate" Value="True">
+                                <Setter TargetName="PART_Indicator" Property="Visibility" Value="Collapsed"/>
+                                <Setter TargetName="IndeterminateBar" Property="Visibility" Value="Visible"/>
+                                <Trigger.EnterActions>
+                                    <BeginStoryboard x:Name="IndetAnim">
+                                        <Storyboard RepeatBehavior="Forever">
+                                            <DoubleAnimation Storyboard.TargetName="IndetTx" Storyboard.TargetProperty="X" From="-160" To="520" Duration="0:0:1.35">
+                                                <DoubleAnimation.EasingFunction>
+                                                    <SineEase EasingMode="EaseInOut"/>
+                                                </DoubleAnimation.EasingFunction>
+                                            </DoubleAnimation>
+                                        </Storyboard>
+                                    </BeginStoryboard>
+                                </Trigger.EnterActions>
+                                <Trigger.ExitActions>
+                                    <StopStoryboard BeginStoryboardName="IndetAnim"/>
+                                </Trigger.ExitActions>
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
     </Window.Resources>
-    <Border CornerRadius="12" Background="${eColorBg}">
+    <Border Name="MainWindowBorder" CornerRadius="12" Background="${eColorBg}" RenderTransformOrigin="0.5,0.5">
         <Border.Clip>
             <RectangleGeometry RadiusX="12" RadiusY="12" Rect="0,0,540,460"/>
         </Border.Clip>
@@ -1327,7 +1648,7 @@ try {
                 </StackPanel>
                 <TextBlock Name="ProgressPercent" Text="0%" Foreground="${eColorStatus}" FontSize="10" HorizontalAlignment="Right"/>
             </Grid>
-            <ProgressBar Name="InstallProgress" Height="6" Minimum="0" Maximum="100" Background="${eColorSurface}" Foreground="${eColorAccent}" BorderThickness="0" Margin="0,0,0,20" IsIndeterminate="False"/>
+            <ProgressBar Name="InstallProgress" Height="10" Minimum="0" Maximum="100" Background="${eColorSurface}" Foreground="${eColorAccent}" BorderThickness="0" Margin="0,0,0,18" IsIndeterminate="False"/>
             
             <StackPanel Orientation="Horizontal" HorizontalAlignment="Right">
                 <Button Name="UninstallButton" Content="${t.scriptUninstall}" Width="100" Height="32" Margin="0,0,10,0" Background="#993333" Foreground="${eColorButton}" BorderThickness="0" FontSize="12" FontWeight="Bold" Cursor="Hand" Visibility="Collapsed"/>
@@ -1544,71 +1865,148 @@ try {
         } catch { }
     }
 
+    if (${activeEffects.windowTransitions ? '$true' : '$false'}) {
+        $MainWindowBorder = $Form.FindName("MainWindowBorder")
+        if ($MainWindowBorder) {
+            $Form.Add_Loaded({
+                try {
+                    $MainWindowBorder.Opacity = 0.0
+                    $winGroup = New-Object System.Windows.Media.TransformGroup
+                    $winScale = New-Object System.Windows.Media.ScaleTransform(0.975, 0.975)
+                    $winTranslate = New-Object System.Windows.Media.TranslateTransform(0.0, 14.0)
+                    $winGroup.Children.Add($winScale)
+                    $winGroup.Children.Add($winTranslate)
+                    $MainWindowBorder.RenderTransform = $winGroup
+
+                    $easeOut = New-Object System.Windows.Media.Animation.CubicEase
+                    $easeOut.EasingMode = [System.Windows.Media.Animation.EasingMode]::EaseOut
+                    $dur = New-Object System.Windows.Duration([timespan]::FromMilliseconds(300))
+
+                    $fadeAnim = New-Object System.Windows.Media.Animation.DoubleAnimation(0.0, 1.0, $dur)
+                    $fadeAnim.EasingFunction = $easeOut
+                    $slideAnim = New-Object System.Windows.Media.Animation.DoubleAnimation(14.0, 0.0, $dur)
+                    $slideAnim.EasingFunction = $easeOut
+                    $scaleAnim = New-Object System.Windows.Media.Animation.DoubleAnimation(0.975, 1.0, $dur)
+                    $scaleAnim.EasingFunction = $easeOut
+
+                    $MainWindowBorder.BeginAnimation([System.Windows.UIElement]::OpacityProperty, $fadeAnim)
+                    $winTranslate.BeginAnimation([System.Windows.Media.TranslateTransform]::YProperty, $slideAnim)
+                    $winScale.BeginAnimation([System.Windows.Media.ScaleTransform]::ScaleXProperty, $scaleAnim)
+                    $winScale.BeginAnimation([System.Windows.Media.ScaleTransform]::ScaleYProperty, $scaleAnim)
+                } catch {
+                    try { $MainWindowBorder.Opacity = 1.0 } catch { }
+                }
+            })
+        }
+    }
+
     if (${activeEffects.soundClickFeedback ? '$true' : '$false'}) {
         @($InstallButton, $BrowseButton, $CloseButton, $CloseButtonTop, $UninstallButton, $CloseQrButton, $CloseChangelogButton) | Where-Object { $null -ne $_ } | ForEach-Object {
             $_.Add_PreviewMouseDown({ Play-ClickSound })
         }
     }
 
-    if (${activeEffects.scaleBounceOnHover ? '$true' : '$false'}) {
-        @($InstallButton, $BrowseButton, $UninstallButton) | Where-Object { $null -ne $_ } | ForEach-Object {
-            $btn = $_
-            $btn.RenderTransformOrigin = New-Object System.Windows.Point(0.5, 0.5)
-            $st = New-Object System.Windows.Media.ScaleTransform(1.0, 1.0)
-            $btn.RenderTransform = $st
-            $btn.Add_MouseEnter({
-                try {
-                    $anim = New-Object System.Windows.Media.Animation.DoubleAnimation(1.025, [timespan]::FromMilliseconds(100))
-                    $this.RenderTransform.BeginAnimation([System.Windows.Media.ScaleTransform]::ScaleXProperty, $anim)
-                    $this.RenderTransform.BeginAnimation([System.Windows.Media.ScaleTransform]::ScaleYProperty, $anim)
-                } catch { }
-            })
-            $btn.Add_MouseLeave({
-                try {
-                    $anim = New-Object System.Windows.Media.Animation.DoubleAnimation(1.0, [timespan]::FromMilliseconds(100))
-                    $this.RenderTransform.BeginAnimation([System.Windows.Media.ScaleTransform]::ScaleXProperty, $anim)
-                    $this.RenderTransform.BeginAnimation([System.Windows.Media.ScaleTransform]::ScaleYProperty, $anim)
-                } catch { }
-            })
-        }
-    }
+    # Unified Button TransformGroup (safe Hover Lift + Scale Bounce + Pressed Depth without transform conflicts)
+    if (${(activeEffects.scaleBounceOnHover || activeEffects.pressedDepthOffset) ? '$true' : '$false'}) {
+        @($InstallButton, $BrowseButton, $UninstallButton, $CloseButton) | Where-Object { $null -ne $_ } | ForEach-Object {
+            try {
+                $btn = $_
+                $btn.RenderTransformOrigin = New-Object System.Windows.Point(0.5, 0.5)
+                $tGroup = New-Object System.Windows.Media.TransformGroup
+                $tGroup.Children.Add((New-Object System.Windows.Media.ScaleTransform(1.0, 1.0)))
+                $tGroup.Children.Add((New-Object System.Windows.Media.TranslateTransform(0.0, 0.0)))
+                $btn.RenderTransform = $tGroup
 
-    if (${activeEffects.pressedDepthOffset ? '$true' : '$false'}) {
-        @($InstallButton, $BrowseButton, $UninstallButton) | Where-Object { $null -ne $_ } | ForEach-Object {
-            $_.Add_PreviewMouseDown({
-                try {
-                    if ($this.RenderTransform -is [System.Windows.Media.TransformGroup]) {
-                        # ok
-                    } elseif ($this.RenderTransform -is [System.Windows.Media.ScaleTransform]) {
-                        $group = New-Object System.Windows.Media.TransformGroup
-                        $group.Children.Add($this.RenderTransform)
-                        $tt = New-Object System.Windows.Media.TranslateTransform(0, 1.5)
-                        $group.Children.Add($tt)
-                        $this.RenderTransform = $group
-                    }
-                } catch { }
-            })
-            $_.Add_PreviewMouseUp({
-                try {
-                    if ($this.RenderTransform -is [System.Windows.Media.TransformGroup]) {
-                        $this.RenderTransform.Children[1].Y = 0
-                    }
-                } catch { }
-            })
+                if (${activeEffects.scaleBounceOnHover ? '$true' : '$false'}) {
+                    $btn.Add_MouseEnter({
+                        try {
+                            $ease = New-Object System.Windows.Media.Animation.CubicEase
+                            $ease.EasingMode = [System.Windows.Media.Animation.EasingMode]::EaseOut
+                            $dur = New-Object System.Windows.Duration([timespan]::FromMilliseconds(150))
+                            $sAnim = New-Object System.Windows.Media.Animation.DoubleAnimation(1.028, $dur)
+                            $sAnim.EasingFunction = $ease
+                            $yAnim = New-Object System.Windows.Media.Animation.DoubleAnimation(-1.5, $dur)
+                            $yAnim.EasingFunction = $ease
+                            $this.RenderTransform.Children[0].BeginAnimation([System.Windows.Media.ScaleTransform]::ScaleXProperty, $sAnim)
+                            $this.RenderTransform.Children[0].BeginAnimation([System.Windows.Media.ScaleTransform]::ScaleYProperty, $sAnim)
+                            $this.RenderTransform.Children[1].BeginAnimation([System.Windows.Media.TranslateTransform]::YProperty, $yAnim)
+                        } catch { }
+                    })
+                    $btn.Add_MouseLeave({
+                        try {
+                            $ease = New-Object System.Windows.Media.Animation.CubicEase
+                            $ease.EasingMode = [System.Windows.Media.Animation.EasingMode]::EaseOut
+                            $dur = New-Object System.Windows.Duration([timespan]::FromMilliseconds(150))
+                            $sAnim = New-Object System.Windows.Media.Animation.DoubleAnimation(1.0, $dur)
+                            $sAnim.EasingFunction = $ease
+                            $yAnim = New-Object System.Windows.Media.Animation.DoubleAnimation(0.0, $dur)
+                            $yAnim.EasingFunction = $ease
+                            $this.RenderTransform.Children[0].BeginAnimation([System.Windows.Media.ScaleTransform]::ScaleXProperty, $sAnim)
+                            $this.RenderTransform.Children[0].BeginAnimation([System.Windows.Media.ScaleTransform]::ScaleYProperty, $sAnim)
+                            $this.RenderTransform.Children[1].BeginAnimation([System.Windows.Media.TranslateTransform]::YProperty, $yAnim)
+                        } catch { }
+                    })
+                }
+
+                if (${activeEffects.pressedDepthOffset ? '$true' : '$false'}) {
+                    $btn.Add_PreviewMouseDown({
+                        try {
+                            $dur = New-Object System.Windows.Duration([timespan]::FromMilliseconds(60))
+                            $sAnim = New-Object System.Windows.Media.Animation.DoubleAnimation(0.985, $dur)
+                            $yAnim = New-Object System.Windows.Media.Animation.DoubleAnimation(1.5, $dur)
+                            $this.RenderTransform.Children[0].BeginAnimation([System.Windows.Media.ScaleTransform]::ScaleXProperty, $sAnim)
+                            $this.RenderTransform.Children[0].BeginAnimation([System.Windows.Media.ScaleTransform]::ScaleYProperty, $sAnim)
+                            $this.RenderTransform.Children[1].BeginAnimation([System.Windows.Media.TranslateTransform]::YProperty, $yAnim)
+                        } catch { }
+                    })
+                    $btn.Add_PreviewMouseUp({
+                        try {
+                            $dur = New-Object System.Windows.Duration([timespan]::FromMilliseconds(100))
+                            $targetScale = if ($this.IsMouseOver -and ${activeEffects.scaleBounceOnHover ? '$true' : '$false'}) { 1.028 } else { 1.0 }
+                            $targetY = if ($this.IsMouseOver -and ${activeEffects.scaleBounceOnHover ? '$true' : '$false'}) { -1.5 } else { 0.0 }
+                            $sAnim = New-Object System.Windows.Media.Animation.DoubleAnimation($targetScale, $dur)
+                            $yAnim = New-Object System.Windows.Media.Animation.DoubleAnimation($targetY, $dur)
+                            $this.RenderTransform.Children[0].BeginAnimation([System.Windows.Media.ScaleTransform]::ScaleXProperty, $sAnim)
+                            $this.RenderTransform.Children[0].BeginAnimation([System.Windows.Media.ScaleTransform]::ScaleYProperty, $sAnim)
+                            $this.RenderTransform.Children[1].BeginAnimation([System.Windows.Media.TranslateTransform]::YProperty, $yAnim)
+                        } catch { }
+                    })
+                }
+            } catch { }
         }
     }
 
     if (${activeEffects.neonPulseBorder ? '$true' : '$false'}) {
         try {
-            $glowAnim = New-Object System.Windows.Media.Animation.DoubleAnimation
-            $glowAnim.From = 1.0
-            $glowAnim.To = 0.55
-            $glowAnim.AutoReverse = $true
-            $glowAnim.RepeatBehavior = [System.Windows.Media.Animation.RepeatBehavior]::Forever
-            $glowAnim.Duration = New-Object System.Windows.Duration([timespan]::FromMilliseconds(1300))
             if ($InstallButton) {
-                # Safe pulsing border thickness/opacity without crashing XAML
-                $InstallButton.BeginAnimation([System.Windows.UIElement]::OpacityProperty, $glowAnim)
+                $glowEffect = New-Object System.Windows.Media.Effects.DropShadowEffect
+                $glowEffect.Color = [System.Windows.Media.ColorConverter]::ConvertFromString("${eColorAccent}")
+                $glowEffect.ShadowDepth = 0
+                $glowEffect.BlurRadius = 10
+                $glowEffect.Opacity = 0.45
+                $InstallButton.Effect = $glowEffect
+
+                $sineEase = New-Object System.Windows.Media.Animation.SineEase
+                $sineEase.EasingMode = [System.Windows.Media.Animation.EasingMode]::EaseInOut
+
+                $blurAnim = New-Object System.Windows.Media.Animation.DoubleAnimation
+                $blurAnim.From = 8.0
+                $blurAnim.To = 22.0
+                $blurAnim.AutoReverse = $true
+                $blurAnim.RepeatBehavior = [System.Windows.Media.Animation.RepeatBehavior]::Forever
+                $blurAnim.Duration = New-Object System.Windows.Duration([timespan]::FromMilliseconds(1600))
+                $blurAnim.EasingFunction = $sineEase
+
+                $opAnim = New-Object System.Windows.Media.Animation.DoubleAnimation
+                $opAnim.From = 0.38
+                $opAnim.To = 0.88
+                $opAnim.AutoReverse = $true
+                $opAnim.RepeatBehavior = [System.Windows.Media.Animation.RepeatBehavior]::Forever
+                $opAnim.Duration = New-Object System.Windows.Duration([timespan]::FromMilliseconds(1600))
+                $opAnim.EasingFunction = $sineEase
+
+                $glowEffect.BeginAnimation([System.Windows.Media.Effects.DropShadowEffect]::BlurRadiusProperty, $blurAnim)
+                $glowEffect.BeginAnimation([System.Windows.Media.Effects.DropShadowEffect]::OpacityProperty, $opAnim)
             }
         } catch { }
     }
@@ -1837,28 +2235,59 @@ try {
 
     function Show-Overlay($ov) {
         if (-not $ov) { return }
-        $ov.Opacity = 0
-        $ov.Visibility = "Visible"
-        $anim = New-Object System.Windows.Media.Animation.DoubleAnimation
-        $anim.To = 1.0
-        $anim.Duration = New-Object System.Windows.Duration([timespan]::FromMilliseconds(250))
-        $ov.BeginAnimation([System.Windows.UIElement]::OpacityProperty, $anim)
+        try {
+            if ($script:hideOverlayTimer -and $script:hideOverlayElem -eq $ov) {
+                $script:hideOverlayTimer.Stop()
+                $script:hideOverlayElem = $null
+            }
+            if (${activeEffects.windowTransitions ? '$true' : '$false'}) {
+                $ov.Opacity = 0
+                $ov.Visibility = "Visible"
+                $ov.RenderTransformOrigin = New-Object System.Windows.Point(0.5, 0.5)
+                $ovScale = New-Object System.Windows.Media.ScaleTransform(0.96, 0.96)
+                $ov.RenderTransform = $ovScale
+                $ease = New-Object System.Windows.Media.Animation.CubicEase
+                $ease.EasingMode = [System.Windows.Media.Animation.EasingMode]::EaseOut
+                $dur = New-Object System.Windows.Duration([timespan]::FromMilliseconds(240))
+                $anim = New-Object System.Windows.Media.Animation.DoubleAnimation(0.0, 1.0, $dur)
+                $anim.EasingFunction = $ease
+                $sAnim = New-Object System.Windows.Media.Animation.DoubleAnimation(0.96, 1.0, $dur)
+                $sAnim.EasingFunction = $ease
+                $ov.BeginAnimation([System.Windows.UIElement]::OpacityProperty, $anim)
+                $ovScale.BeginAnimation([System.Windows.Media.ScaleTransform]::ScaleXProperty, $sAnim)
+                $ovScale.BeginAnimation([System.Windows.Media.ScaleTransform]::ScaleYProperty, $sAnim)
+            } else {
+                $ov.Opacity = 1
+                $ov.Visibility = "Visible"
+            }
+        } catch {
+            $ov.Opacity = 1
+            $ov.Visibility = "Visible"
+        }
     }
 
     function Hide-Overlay($ov) {
         if (-not $ov) { return }
-        $script:hideOverlayElem = $ov
-        $anim = New-Object System.Windows.Media.Animation.DoubleAnimation
-        $anim.To = 0.0
-        $anim.Duration = New-Object System.Windows.Duration([timespan]::FromMilliseconds(200))
-        $ov.BeginAnimation([System.Windows.UIElement]::OpacityProperty, $anim)
-        $script:hideOverlayTimer = New-Object System.Windows.Threading.DispatcherTimer
-        $script:hideOverlayTimer.Interval = [timespan]::FromMilliseconds(250)
-        $script:hideOverlayTimer.Add_Tick({
-            if ($script:hideOverlayElem) { $script:hideOverlayElem.Visibility = "Collapsed" }
-            if ($script:hideOverlayTimer) { $script:hideOverlayTimer.Stop() }
-        })
-        $script:hideOverlayTimer.Start()
+        try {
+            if (${activeEffects.windowTransitions ? '$true' : '$false'}) {
+                $script:hideOverlayElem = $ov
+                $dur = New-Object System.Windows.Duration([timespan]::FromMilliseconds(180))
+                $anim = New-Object System.Windows.Media.Animation.DoubleAnimation(0.0, $dur)
+                $ov.BeginAnimation([System.Windows.UIElement]::OpacityProperty, $anim)
+                if ($script:hideOverlayTimer) { $script:hideOverlayTimer.Stop() }
+                $script:hideOverlayTimer = New-Object System.Windows.Threading.DispatcherTimer
+                $script:hideOverlayTimer.Interval = [timespan]::FromMilliseconds(200)
+                $script:hideOverlayTimer.Add_Tick({
+                    if ($script:hideOverlayElem) { $script:hideOverlayElem.Visibility = "Collapsed" }
+                    if ($script:hideOverlayTimer) { $script:hideOverlayTimer.Stop() }
+                })
+                $script:hideOverlayTimer.Start()
+            } else {
+                $ov.Visibility = "Collapsed"
+            }
+        } catch {
+            $ov.Visibility = "Collapsed"
+        }
     }
 
     if ($SupportLink) {
@@ -3072,6 +3501,235 @@ if %ERRORLEVEL% neq 0 (
     }
   };
 
+  const buildNativeCSharpOptions = (): NativeCSharpOptions => ({
+    gameName,
+    author,
+    authorLink,
+    gameVersion,
+    translationVersion,
+    translationLink,
+    validationPath,
+    selectedPlatforms: selectedPlatforms as NativePlatformType[],
+    platformPaths: platformPaths as Record<NativePlatformType, string>,
+    steamAppId,
+    installRelativePath,
+    useExtraFile,
+    extraFileName,
+    extraFileDest,
+    usePostTool,
+    postToolFolder,
+    postToolScript: noobToolExecutable,
+    promptPostTool,
+    useNoobTool,
+    noobToolExecutable,
+    fullWindowBackground,
+    bannerPosition,
+    hasBanner: Boolean(bannerFile || bannerPreview),
+    hasQrCode: Boolean(qrCodeFile || qrCodePreview),
+    hasAudio: Boolean(installerEffects.soundClickFeedback),
+    colorBg,
+    colorSurface,
+    colorAccent,
+    textColorMain,
+    textColorSecondary,
+    colorTextTitle,
+    colorTextLink,
+    colorTextStatus,
+    colorTextButton,
+    colorTextButtonPrimary,
+    colorTextBadge,
+    supportText,
+    changelog,
+    enableThankYouModule,
+    thankYouText,
+    iban,
+    effects: installerEffects,
+    language,
+    t: t as Record<string, string>,
+  });
+
+  const handleGenerateNativeExeBuild = async () => {
+    const hasValidPathConfig = Boolean(
+      validationPath.trim() ||
+      selectedPlatforms.some(p => (platformPaths[p] || '').trim())
+    );
+    if (!gameName || !author || !translationVersion || !gameVersion || !translationLink || !hasValidPathConfig || translationFiles.length === 0) {
+      setShowValidationErrors(true);
+      if (!gameName || !author || !translationVersion || !gameVersion || !translationLink) {
+        setActiveSidebarTab('project');
+      } else if (!hasValidPathConfig) {
+        setActiveSidebarTab('platforms');
+      } else if (translationFiles.length === 0) {
+        setActiveSidebarTab('files');
+      }
+      if (!isCoreInfoExpanded) setIsCoreInfoExpanded(true);
+      if (!isMultimediaExpanded) setIsMultimediaExpanded(true);
+      setExeExportNotice({ type: 'error', text: t.alertMissingFields });
+      setTimeout(() => setExeExportNotice(null), 5000);
+      return;
+    }
+    setShowValidationErrors(false);
+
+    const totalSizeBytes = translationFiles.reduce((acc, item) => acc + item.file.size, 0);
+    const totalSizeMB = totalSizeBytes / (1024 * 1024);
+
+    setIsGeneratingExe(true);
+    setExeExportNotice(
+      totalSizeMB > 500
+        ? {
+            type: 'warn',
+            text: `Balík má ${totalSizeMB.toFixed(0)} MB (>500 MB). Zostavenie 1-súborového .EXE môže trvať dlhšie; pri chybe veľkosti použite ZIP export.`,
+          }
+        : null
+    );
+    setSuccessMessage('');
+
+    const existingHistoryItem = history.find(item => item.gameName === gameName && item.gameName !== '');
+    const targetSettingId = existingHistoryItem ? existingHistoryItem.id : Date.now().toString();
+    const hasBannerAsset = Boolean(bannerPreview && bannerFile);
+
+    const newSetting: GameSettings = {
+      id: targetSettingId,
+      gameName,
+      author,
+      authorLink,
+      gameVersion,
+      translationVersion,
+      changelog,
+      translationLink,
+      supportText,
+      validationPath,
+      steamAppId,
+      gamePlatform,
+      selectedPlatforms,
+      platformPaths,
+      useNoobTool,
+      noobToolExecutable,
+      usePostTool,
+      postToolFolder,
+      promptPostTool,
+      useExtraFile,
+      extraFileName,
+      extraFileDest,
+      installRelativePath,
+      fullWindowBackground,
+      bannerSourcePath: bannerSourcePath.trim(),
+      bannerCrop,
+      bannerCropMode,
+      bannerPosition,
+      hasSavedBanner: hasBannerAsset,
+      textColorMain,
+      textColorSecondary,
+      colorBg,
+      colorSurface,
+      colorAccent,
+      colorTextTitle,
+      colorTextLink,
+      colorTextStatus,
+      colorTextButton,
+      colorTextButtonPrimary,
+      colorTextBadge,
+      enableThankYouModule,
+      thankYouText,
+      iban,
+    };
+
+    setHistory(prev => {
+      const existingIdx = prev.findIndex(item => item.id === targetSettingId || (item.gameName === gameName && item.gameName !== ''));
+      let updated = [...prev];
+      if (existingIdx >= 0) {
+        updated[existingIdx] = { ...newSetting, id: targetSettingId };
+      } else {
+        updated = [newSetting, ...prev];
+      }
+      localStorage.setItem('gameSettingsHistory', JSON.stringify(updated));
+      return updated;
+    });
+
+    if (hasBannerAsset && bannerPreview) {
+      await saveBannerAsset({
+        id: targetSettingId,
+        sourcePath: bannerSourcePath.trim() || 'banner.jpg',
+        originalDataUrl: originalBannerSrc || bannerPreview,
+        croppedDataUrl: bannerPreview,
+        crop: bannerCrop,
+        cropAspectMode: bannerCropMode,
+        position: bannerPosition,
+        fullWindowBackground,
+        updatedAt: Date.now(),
+      });
+    } else {
+      await deleteBannerAsset(targetSettingId);
+    }
+
+    try {
+      const nativeOpts = buildNativeCSharpOptions();
+
+      // 1. Build inner payload.zip embedded as .NET ManifestResource (direct in-memory extraction)
+      const payloadZip = new JSZip();
+      if (bannerFile) {
+        payloadZip.file('banner.jpg', bannerFile);
+      }
+      if (qrCodeFile) {
+        payloadZip.file('qrcode.jpg', qrCodeFile);
+      }
+      if (installerEffects.soundClickFeedback) {
+        const audioDir = payloadZip.folder('audio');
+        if (audioDir) {
+          audioDir.file('click.wav', generateSyntheticClickWav());
+        }
+      }
+      for (const item of translationFiles) {
+        payloadZip.file(item.path, item.file);
+      }
+      if (usePostTool && postToolFiles.length > 0) {
+        const postFolderName = postToolFolder.trim() || 'PostToolFiles';
+        const postDir = payloadZip.folder(postFolderName);
+        if (postDir) {
+          for (const item of postToolFiles) {
+            postDir.file(item.path, item.file);
+          }
+        }
+      }
+      const payloadBlob = await payloadZip.generateAsync({ type: 'uint8array' });
+
+      // 2. Generate real multi-size Windows .ICO icon from uploaded banner or theme monogram
+      const icoBytes = await generateWindowsIco(
+        bannerPreview,
+        gameName,
+        colorAccent,
+        colorBg
+      );
+
+      // 3. Assemble clean zero-install Windows C# WPF build bundle
+      const buildZip = new JSZip();
+      buildZip.file('Program.cs', '\uFEFF' + generateNativeCSharpWpfCode(nativeOpts));
+      buildZip.file('AssemblyInfo.cs', '\uFEFF' + generateAssemblyInfoCs(nativeOpts));
+      buildZip.file('app.manifest', generateAppManifest(nativeOpts));
+      buildZip.file('app.ico', icoBytes);
+      buildZip.file('payload.zip', payloadBlob);
+      buildZip.file('Vytvorit_EXE.bat', generateBuildExeBatchScript(nativeOpts));
+      buildZip.file('README_EXE.txt', '\uFEFF' + generateNativeExeReadme(nativeOpts));
+
+      const bundleBlob = await buildZip.generateAsync({ type: 'blob' });
+      const safeBase = generateSafeExeBaseName(gameName);
+      const safeTranVer = translationVersion.replace(/[^a-z0-9.-]/gi, '_');
+      saveAs(bundleBlob, `${safeBase}_NativeEXE_Build_${safeTranVer}.zip`);
+
+      setExeExportNotice({
+        type: 'success',
+        text: 'Natívny C# .EXE build bol vygenerovaný. Rozbaľte ZIP a spustite Vytvorit_EXE.bat (bez inštalácie ďalších aplikácií).',
+      });
+      setTimeout(() => setExeExportNotice(null), 8000);
+    } catch (err) {
+      console.error(err);
+      setExeExportNotice({ type: 'error', text: t.alertGenerateError });
+      setTimeout(() => setExeExportNotice(null), 5000);
+    } finally {
+      setIsGeneratingExe(false);
+    }
+  };
+
   return (
     <div className="h-[100dvh] bg-[#0D110C] text-[#F5F7F2] font-sans flex flex-col overflow-hidden">
       
@@ -4059,6 +4717,8 @@ if %ERRORLEVEL% neq 0 (
                             effects={installerEffects}
                             onChange={handleEffectsChange}
                             t={t}
+                            accentColor={colorAccent}
+                            surfaceColor={colorSurface}
                           />
                         </div>
                       </motion.div>
@@ -4513,16 +5173,43 @@ if %ERRORLEVEL% neq 0 (
             )}
           </div>
 
-          <div className="p-4 md:px-5 md:py-4 border-t border-[#273522]/80 shrink-0 bg-[#0A0E0A]/95 backdrop-blur-md">
+          <div className="p-4 md:px-5 md:py-3.5 border-t border-[#273522]/80 shrink-0 bg-[#0A0E0A]/95 backdrop-blur-md space-y-2">
+            {exeExportNotice && (
+              <div
+                className={`px-3 py-2 rounded-md border text-[10.5px] leading-snug ${
+                  exeExportNotice.type === 'error'
+                    ? 'bg-red-950/50 border-red-800/70 text-red-200'
+                    : exeExportNotice.type === 'warn'
+                      ? 'bg-amber-950/50 border-amber-700/70 text-amber-200'
+                      : 'bg-emerald-950/50 border-emerald-700/70 text-emerald-200'
+                }`}
+              >
+                {exeExportNotice.text}
+              </div>
+            )}
             <button
               onClick={handleGenerate}
-              disabled={isGenerating}
-              className="relative group w-full bg-gradient-to-r from-[#3E4F36] via-[#4D6343] to-[#3E4F36] text-[#F5F7F2] rounded-lg py-3 px-4 font-bold text-xs uppercase tracking-[0.16em] shadow-[0_4px_16px_rgba(45,60,38,0.45)] border border-[#5E7952]/70 cursor-pointer hover:border-[#8EAF7F] hover:shadow-[0_4px_22px_rgba(78,105,68,0.6)] transition-all duration-200 disabled:opacity-50 active:scale-[0.99] flex items-center justify-center gap-2 overflow-hidden"
+              disabled={isGenerating || isGeneratingExe}
+              className="relative group w-full bg-gradient-to-r from-[#3E4F36] via-[#4D6343] to-[#3E4F36] text-[#F5F7F2] rounded-lg py-2.5 px-4 font-bold text-xs uppercase tracking-[0.14em] shadow-[0_4px_16px_rgba(45,60,38,0.45)] border border-[#5E7952]/70 cursor-pointer hover:border-[#8EAF7F] hover:shadow-[0_4px_22px_rgba(78,105,68,0.6)] transition-all duration-200 disabled:opacity-50 active:scale-[0.99] flex items-center justify-center gap-2 overflow-hidden whitespace-nowrap"
             >
               <span className="pointer-events-none absolute inset-0 -translate-x-full group-hover:animate-shimmer bg-gradient-to-r from-transparent via-white/20 to-transparent skew-x-[-20deg]" />
               <Download size={15} className={`transition-transform duration-200 group-hover:-translate-y-0.5 ${isGenerating ? 'animate-bounce' : ''}`} />
               <span className="relative z-10 font-black">
                 {isGenerating ? t.generateBtnLoading : t.generateBtn}
+              </span>
+            </button>
+            <button
+              type="button"
+              onClick={handleGenerateNativeExeBuild}
+              disabled={isGenerating || isGeneratingExe}
+              title="Vygeneruje čistý natívny C# WPF balík + Vytvorit_EXE.bat pre zostavenie 1 súboru .exe vstavaným kompilátorom Windows bez PowerShellu a bez inštalácie ďalších aplikácií"
+              className="w-full bg-[#121A11] hover:bg-[#1B2719] text-[#D7E4CE] rounded-lg py-2 px-3.5 font-semibold text-[11px] tracking-wide border border-[#32462B] hover:border-[#6C855E] transition-colors cursor-pointer disabled:opacity-50 flex items-center justify-center gap-2 whitespace-nowrap"
+            >
+              <ShieldCheck size={14} className="text-emerald-400 shrink-0" />
+              <span className="truncate">
+                {isGeneratingExe
+                  ? 'Pripravujem C# WPF .EXE build…'
+                  : 'Exportovať 1-súborový C# WPF .EXE build'}
               </span>
             </button>
           </div>
@@ -4538,12 +5225,12 @@ if %ERRORLEVEL% neq 0 (
         >
           {/* Top Studio Preview Toolbar */}
           <div className="px-4 md:px-6 py-2.5 border-b border-[#232F1E]/80 bg-[#0B0F0A]/90 backdrop-blur-md flex flex-wrap items-center justify-between gap-2 z-30 shrink-0">
-            {/* Mode Switcher: GUI Preview vs Install.ps1 Code Viewer */}
+            {/* Mode Switcher: GUI Preview vs Install.ps1 vs C# WPF (.EXE) */}
             <div className="flex items-center bg-[#121810] border border-[#2B3925] rounded-md p-0.5">
               <button
                 type="button"
                 onClick={() => setRightPanelMode('preview')}
-                className={`px-2.5 py-1 rounded text-[10px] font-bold uppercase tracking-wider flex items-center gap-1.5 transition-all cursor-pointer ${
+                className={`px-2.5 py-1 rounded text-[10px] font-bold uppercase tracking-wider flex items-center gap-1.5 transition-all cursor-pointer whitespace-nowrap shrink-0 ${
                   rightPanelMode === 'preview'
                     ? 'bg-[#3E4B37] text-white shadow-sm'
                     : 'text-[#8FA185] hover:text-[#F5F7F2]'
@@ -4555,14 +5242,26 @@ if %ERRORLEVEL% neq 0 (
               <button
                 type="button"
                 onClick={() => setRightPanelMode('code')}
-                className={`px-2.5 py-1 rounded text-[10px] font-bold uppercase tracking-wider flex items-center gap-1.5 transition-all cursor-pointer ${
+                className={`px-2.5 py-1 rounded text-[10px] font-bold uppercase tracking-wider flex items-center gap-1.5 transition-all cursor-pointer whitespace-nowrap shrink-0 ${
                   rightPanelMode === 'code'
                     ? 'bg-[#3E4B37] text-white shadow-sm'
                     : 'text-[#8FA185] hover:text-[#F5F7F2]'
                 }`}
               >
                 <Code2 size={12} />
-                <span>Kód Install.ps1</span>
+                <span>Install.ps1</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => setRightPanelMode('csharp')}
+                className={`px-2.5 py-1 rounded text-[10px] font-bold uppercase tracking-wider flex items-center gap-1.5 transition-all cursor-pointer whitespace-nowrap shrink-0 ${
+                  rightPanelMode === 'csharp'
+                    ? 'bg-[#3E4B37] text-white shadow-sm'
+                    : 'text-[#8FA185] hover:text-[#F5F7F2]'
+                }`}
+              >
+                <ShieldCheck size={12} />
+                <span>C# (.EXE)</span>
               </button>
             </div>
 
@@ -4580,14 +5279,16 @@ if %ERRORLEVEL% neq 0 (
                     key={String(step.id)}
                     type="button"
                     onClick={() => {
+                      stopSimulatedInstall(step.id !== 2);
+                      if (step.id === 2) setSimulatedProgress(100);
                       setPreviewStep(step.id);
                       if (step.id === 2 && installerEffects.successParticleBurst) {
                         setPreviewBurstActive(true);
                         setTimeout(() => setPreviewBurstActive(false), 1400);
                       }
                     }}
-                    className={`px-2.5 py-1 text-[9px] uppercase font-bold tracking-wider rounded border cursor-pointer transition-colors ${
-                      previewStep === step.id
+                    className={`px-2.5 py-1 text-[9px] uppercase font-bold tracking-wider rounded border cursor-pointer transition-colors whitespace-nowrap shrink-0 ${
+                      previewStep === step.id && !isSimulatingInstall
                         ? 'bg-[#3E4B37] text-white border-[#5C7351]'
                         : 'bg-[#10160F] text-[#919B82] border-[#2C3A26] hover:border-[#6C855E] hover:text-[#F5F7F2]'
                     }`}
@@ -4598,13 +5299,37 @@ if %ERRORLEVEL% neq 0 (
               </div>
             )}
 
-            {/* Quick Backdrop & Animation Test Controls */}
+            {/* Quick Backdrop, Live Simulation & Animation Test Controls */}
             {rightPanelMode === 'preview' && (
-              <div className="hidden sm:flex items-center gap-1.5">
+              <div className="flex items-center gap-1.5">
+                <button
+                  type="button"
+                  onClick={startSimulatedInstall}
+                  className={`px-2.5 py-1 text-[9px] uppercase font-bold tracking-wider rounded border flex items-center gap-1.5 transition-colors cursor-pointer whitespace-nowrap shrink-0 ${
+                    isSimulatingInstall
+                      ? 'bg-[#7A2E2E] text-white border-[#B04B4B]'
+                      : 'bg-[#253620] text-[#E4F0DC] border-[#4E6B44] hover:bg-[#32472B]'
+                  }`}
+                  title="Spustiť živú simuláciu priebehu inštalácie od 0 % do 100 %"
+                >
+                  {isSimulatingInstall ? <Square size={10} /> : <Play size={10} />}
+                  <span className="tabular-nums">
+                    {isSimulatingInstall ? `Zastaviť (${simulatedProgress}%)` : 'Simulovať 0–100%'}
+                  </span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setPreviewWindowAnimKey(prev => prev + 1)}
+                  className="hidden sm:flex px-2 py-1 text-[9px] uppercase font-bold tracking-wider rounded border bg-[#10160F] text-[#8FA185] border-[#2C3A26] hover:border-[#6C855E] hover:text-[#F5F7F2] items-center gap-1 transition-colors cursor-pointer whitespace-nowrap shrink-0"
+                  title="Prehrať animáciu otvorenia okna inštalátora"
+                >
+                  <RotateCcw size={10} />
+                  <span>Otvorenie</span>
+                </button>
                 <button
                   type="button"
                   onClick={() => setPreviewBackdrop(prev => prev === 'studio' ? 'desktop' : 'studio')}
-                  className={`px-2 py-1 text-[9px] uppercase font-bold tracking-wider rounded border flex items-center gap-1 transition-colors cursor-pointer ${
+                  className={`hidden sm:flex px-2 py-1 text-[9px] uppercase font-bold tracking-wider rounded border items-center gap-1 transition-colors cursor-pointer whitespace-nowrap shrink-0 ${
                     previewBackdrop === 'desktop'
                       ? 'bg-[#1E3352] text-[#B7D5FF] border-[#385E94]'
                       : 'bg-[#10160F] text-[#8FA185] border-[#2C3A26] hover:border-[#6C855E]'
@@ -4620,7 +5345,7 @@ if %ERRORLEVEL% neq 0 (
                     setShakePreviewTrigger(true);
                     setTimeout(() => setShakePreviewTrigger(false), 420);
                   }}
-                  className="px-2 py-1 text-[9px] uppercase font-bold tracking-wider rounded border bg-[#10160F] text-[#8FA185] border-[#2C3A26] hover:border-[#6C855E] hover:text-[#F5F7F2] transition-colors cursor-pointer"
+                  className="hidden sm:inline-flex px-2 py-1 text-[9px] uppercase font-bold tracking-wider rounded border bg-[#10160F] text-[#8FA185] border-[#2C3A26] hover:border-[#6C855E] hover:text-[#F5F7F2] transition-colors cursor-pointer whitespace-nowrap shrink-0"
                   title="Otestovať animáciu chyby (Shake)"
                 >
                   Shake
@@ -4635,10 +5360,23 @@ if %ERRORLEVEL% neq 0 (
               <CodeViewerPanel
                 scriptContent={generatePowerShellScript(installerEffects)}
                 gameName={gameName}
+                languageMode="ps1"
+              />
+            ) : rightPanelMode === 'csharp' ? (
+              <CodeViewerPanel
+                scriptContent={generateNativeCSharpWpfCode(buildNativeCSharpOptions())}
+                gameName={gameName}
+                languageMode="csharp"
               />
             ) : (
               <>
-                <div className="w-full lg:w-[540px] h-auto lg:h-[460px] rounded-[12px] overflow-hidden shadow-[0_28px_60px_-12px_rgba(0,0,0,0.8)] border border-white/10 flex flex-col scale-90 sm:scale-100 transition-transform origin-center relative" style={{ backgroundColor: colorBg }}>
+                <div
+                  key={previewWindowAnimKey}
+                  className={`w-full lg:w-[540px] h-auto lg:h-[460px] rounded-[12px] overflow-hidden shadow-[0_28px_60px_-12px_rgba(0,0,0,0.8)] border border-white/10 flex flex-col scale-90 sm:scale-100 transition-transform origin-center relative ${
+                    installerEffects.windowTransitions ? 'animate-preview-window' : ''
+                  }`}
+                  style={{ backgroundColor: colorBg }}
+                >
             
                   {/* Full Window Background */}
                   {fullWindowBackground && (
@@ -4799,35 +5537,55 @@ if %ERRORLEVEL% neq 0 (
                     </div>
                     
                     <div className="mt-auto space-y-3 lg:space-y-[15px]">
-                      <div className="space-y-[5px]">
+                      <div className="space-y-[6px]">
                         <div className="flex justify-between text-[9px] lg:text-[10px]" style={{ color: colorTextStatus }}>
                           <span className="flex items-center gap-1.5">
                             <span>
-                              {previewStep === 2
-                                ? 'Nainštalované'
-                                : previewStep === 'update'
-                                  ? 'Nájdený existujúci preklad'
-                                  : 'Pripravený na inštaláciu'}
+                              {isSimulatingInstall
+                                ? simulatedProgress < 18
+                                  ? 'Príprava a overovanie cieľovej zložky…'
+                                  : simulatedProgress < 86
+                                    ? 'Kopírovanie súborov prekladu…'
+                                    : 'Overovanie integrity balíčka…'
+                                : previewStep === 2
+                                  ? 'Nainštalované'
+                                  : previewStep === 'update'
+                                    ? 'Nájdený existujúci preklad'
+                                    : 'Pripravený na inštaláciu'}
                             </span>
-                            {previewStep === 2 && (
+                            {previewStep === 2 && !isSimulatingInstall && (
                               <span className="text-[#4ade80] font-bold">✔ Verified</span>
                             )}
                           </span>
-                          <span>{previewStep === 2 ? '100%' : '0%'}</span>
+                          <span className="tabular-nums font-mono">
+                            {isSimulatingInstall
+                              ? `${simulatedProgress}%`
+                              : previewStep === 2
+                                ? '100%'
+                                : '0%'}
+                          </span>
                         </div>
-                        <div className="h-[6px]" style={{ backgroundColor: colorSurface }}>
-                          <div className={`h-full transition-all duration-300 ${previewStep === 2 ? 'w-full' : 'w-0'}`} style={{ backgroundColor: colorAccent }}></div>
-                        </div>
+                        <LuxuryProgressBar
+                          value={isSimulatingInstall ? simulatedProgress : previewStep === 2 ? 100 : 0}
+                          styleVariant={installerEffects.progressBarStyle}
+                          accentColor={colorAccent}
+                          surfaceColor={colorSurface}
+                          isActive={isSimulatingInstall || previewStep === 2}
+                        />
                       </div>
                       <div className="flex gap-[10px] justify-end pb-1 lg:pb-0">
-                        {previewStep === 'update' && (
-                          <button
-                            type="button"
-                            className="w-[100px] h-8 text-[11px] lg:text-xs font-bold rounded-sm cursor-pointer transition-opacity hover:opacity-90"
-                            style={{ backgroundColor: '#993333', color: colorTextButton }}
+                        {previewStep === 'update' && !isSimulatingInstall && (
+                          <EffectButton
+                            effects={installerEffects}
+                            isPrimary={false}
+                            accentColor="#993333"
+                            surfaceColor={colorSurface}
+                            textColor={colorTextButton}
+                            style={{ backgroundColor: '#993333', borderColor: '#B84444' }}
+                            className="w-[100px] h-8 text-[11px] lg:text-xs font-bold rounded-sm border"
                           >
                             {t.scriptUninstall}
-                          </button>
+                          </EffectButton>
                         )}
                         <EffectButton
                           effects={installerEffects}
@@ -4835,7 +5593,8 @@ if %ERRORLEVEL% neq 0 (
                           accentColor={colorAccent}
                           surfaceColor={colorSurface}
                           textColor={colorTextButton}
-                          className={`w-[100px] h-8 text-[11px] lg:text-xs rounded-sm border ${previewStep === 2 ? 'opacity-50 pointer-events-none' : ''}`}
+                          disabled={previewStep === 2 || isSimulatingInstall}
+                          className={`w-[100px] h-8 text-[11px] lg:text-xs rounded-sm border ${previewStep === 2 || isSimulatingInstall ? 'opacity-50 pointer-events-none' : ''}`}
                         >
                           {t.previewClose}
                         </EffectButton>
@@ -4846,21 +5605,24 @@ if %ERRORLEVEL% neq 0 (
                           surfaceColor={colorSurface}
                           textColor={colorTextButtonPrimary}
                           shakeTrigger={shakePreviewTrigger}
+                          disabled={isSimulatingInstall}
                           onClick={() => {
                             if (previewStep === 1 || previewStep === 'update') {
-                              setPreviewStep(2);
-                              if (installerEffects.successParticleBurst) {
-                                setPreviewBurstActive(true);
-                                setTimeout(() => setPreviewBurstActive(false), 1400);
-                              }
+                              startSimulatedInstall();
                             } else if (previewStep === 2) {
                               setShakePreviewTrigger(true);
                               setTimeout(() => setShakePreviewTrigger(false), 400);
                             }
                           }}
-                          className="w-[140px] h-8 text-[11px] lg:text-xs font-bold rounded-sm border"
+                          className={`w-[140px] h-8 text-[11px] lg:text-xs font-bold rounded-sm border ${isSimulatingInstall ? 'opacity-65 cursor-wait' : ''}`}
                         >
-                          {previewStep === 2 ? 'HOTOVO' : previewStep === 'update' ? t.scriptUpdate : t.previewInstall}
+                          {isSimulatingInstall
+                            ? `${simulatedProgress}%`
+                            : previewStep === 2
+                              ? 'HOTOVO'
+                              : previewStep === 'update'
+                                ? t.scriptUpdate
+                                : t.previewInstall}
                         </EffectButton>
                       </div>
                     </div>
@@ -4873,7 +5635,12 @@ if %ERRORLEVEL% neq 0 (
 
                   {/* Thank You Mockup (Step 3) */}
                   {(previewStep === 3 || previewStep === 4) && enableThankYouModule && (
-                    <div className="absolute inset-0 z-40 p-6 lg:p-10 flex flex-col justify-center" style={{ backgroundColor: `${colorBg}F2` }}>
+                    <div
+                      className={`absolute inset-0 z-40 p-6 lg:p-10 flex flex-col justify-center ${
+                        installerEffects.windowTransitions ? 'animate-preview-overlay' : ''
+                      }`}
+                      style={{ backgroundColor: `${colorBg}F2` }}
+                    >
                         <h3 className="text-xl lg:text-2xl font-bold mb-4" style={{ color: colorTextTitle }}>{gameName || 'Nová Hra'}</h3>
                         <div className="flex-1 overflow-y-auto mb-4 custom-scrollbar pr-2">
                           <p className="text-[12px] lg:text-sm leading-relaxed whitespace-pre-wrap" style={{ color: textColorSecondary }}>
@@ -4911,8 +5678,8 @@ if %ERRORLEVEL% neq 0 (
 
                   {/* Support Mockup (Step 4) */}
                   {previewStep === 4 && enableThankYouModule && (qrCodePreview || iban) && (
-                    <div className="absolute inset-0 z-50 p-6 lg:p-10 flex flex-col items-center justify-center bg-black/80 backdrop-blur-sm">
-                      <div className="border rounded-lg p-6 flex flex-col items-center shadow-2xl w-full max-w-[320px]" style={{ backgroundColor: colorSurface, borderColor: colorAccent }}>
+                    <div className={`absolute inset-0 z-50 p-6 lg:p-10 flex flex-col items-center justify-center bg-black/80 backdrop-blur-sm ${installerEffects.windowTransitions ? 'animate-preview-overlay' : ''}`}>
+                      <div className={`border rounded-lg p-6 flex flex-col items-center shadow-2xl w-full max-w-[320px] ${installerEffects.windowTransitions ? 'animate-preview-card' : ''}`} style={{ backgroundColor: colorSurface, borderColor: colorAccent }}>
                         <h3 className="text-base font-bold mb-2 text-center" style={{ color: colorTextTitle }}>{(t as any).thankYouSupportTitle}</h3>
                         <p className="text-[10px] text-center mb-5 opacity-80" style={{ color: textColorSecondary }}>{(t as any).thankYouSupportDesc}</p>
                         
@@ -4964,8 +5731,8 @@ if %ERRORLEVEL% neq 0 (
 
                   {/* QR Overlay Mockup */}
                   {showSupportQrMockup && (
-                    <div className="absolute inset-0 z-50 flex items-center justify-center bg-black/80">
-                      <div className="border rounded-lg p-5 flex flex-col items-center shadow-2xl scale-[0.85] sm:scale-100 origin-center w-full max-w-[320px]" style={{ backgroundColor: colorSurface, borderColor: colorAccent }}>
+                    <div className={`absolute inset-0 z-50 flex items-center justify-center bg-black/80 ${installerEffects.windowTransitions ? 'animate-preview-overlay' : ''}`}>
+                      <div className={`border rounded-lg p-5 flex flex-col items-center shadow-2xl scale-[0.85] sm:scale-100 origin-center w-full max-w-[320px] ${installerEffects.windowTransitions ? 'animate-preview-card' : ''}`} style={{ backgroundColor: colorSurface, borderColor: colorAccent }}>
                         <h3 className="text-base font-bold mb-2" style={{ color: colorTextTitle }}>{enableThankYouModule && iban ? (t as any).thankYouSupportTitle : 'Podpora Prekladu'}</h3>
                         {enableThankYouModule && iban && (
                            <p className="text-[10px] text-center mb-5 opacity-80" style={{ color: textColorSecondary }}>{(t as any).thankYouSupportDesc}</p>
@@ -5024,10 +5791,10 @@ if %ERRORLEVEL% neq 0 (
                   {/* Fullscreen QR Overlay Mockup */}
                   {showFullscreenQrMockup && qrCodePreview && !qrLoadError && (
                     <div 
-                      className="absolute inset-0 z-[60] flex items-center justify-center bg-black/95 cursor-pointer"
+                      className={`absolute inset-0 z-[60] flex items-center justify-center bg-black/95 cursor-pointer ${installerEffects.windowTransitions ? 'animate-preview-overlay' : ''}`}
                       onClick={() => setShowFullscreenQrMockup(false)}
                     >
-                      <div className="w-[80%] max-w-[400px] aspect-square bg-white p-4 rounded-xl">
+                      <div className={`w-[80%] max-w-[400px] aspect-square bg-white p-4 rounded-xl ${installerEffects.windowTransitions ? 'animate-preview-card' : ''}`}>
                         <img src={qrCodePreview} alt="QR Code Fullscreen" className="w-full h-full object-contain pointer-events-none" />
                       </div>
                     </div>
@@ -5035,8 +5802,8 @@ if %ERRORLEVEL% neq 0 (
 
                   {/* Changelog Overlay Mockup */}
                   {showChangelogMockup && (
-                    <div className="absolute inset-0 z-50 flex items-center justify-center bg-black/80 p-6 lg:p-10">
-                      <div className="border rounded-lg p-5 flex flex-col w-[90%] max-w-[440px] max-h-[300px] shadow-2xl scale-[0.95] sm:scale-100 origin-center" style={{ backgroundColor: colorSurface, borderColor: colorAccent }}>
+                    <div className={`absolute inset-0 z-50 flex items-center justify-center bg-black/80 p-6 lg:p-10 ${installerEffects.windowTransitions ? 'animate-preview-overlay' : ''}`}>
+                      <div className={`border rounded-lg p-5 flex flex-col w-[90%] max-w-[440px] max-h-[300px] shadow-2xl scale-[0.95] sm:scale-100 origin-center ${installerEffects.windowTransitions ? 'animate-preview-card' : ''}`} style={{ backgroundColor: colorSurface, borderColor: colorAccent }}>
                         <h3 className="text-base font-bold mb-4 shrink-0" style={{ color: colorTextTitle }}>Novinky v tejto verzii</h3>
                         <div className="flex-1 overflow-y-auto mb-4 custom-scrollbar pr-2 min-h-[100px]">
                           <p className="text-xs whitespace-pre-wrap leading-relaxed" style={{ color: textColorSecondary }}>

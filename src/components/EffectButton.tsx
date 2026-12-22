@@ -51,26 +51,54 @@ export const EffectButton: React.FC<EffectButtonProps> = ({
     onClick?.(e);
   };
 
+  const hexToGlow = (hex: string, alpha: number) => {
+    const clean = (hex || '#3E4B37').replace('#', '').trim();
+    const full =
+      clean.length === 3
+        ? clean
+            .split('')
+            .map((c) => c + c)
+            .join('')
+        : clean.padEnd(6, '0').slice(0, 6);
+    const r = parseInt(full.slice(0, 2), 16) || 62;
+    const g = parseInt(full.slice(2, 4), 16) || 75;
+    const b = parseInt(full.slice(4, 6), 16) || 55;
+    return `rgba(${r}, ${g}, ${b}, ${alpha})`;
+  };
+
   // Base and dynamic styles depending on active effects
   const baseBg = isPrimary ? accentColor : `${accentColor}33`;
   const baseBorder = isPrimary ? accentColor : `${accentColor}80`;
 
   const classes = [
-    'relative overflow-hidden font-semibold transition-all select-none',
+    'group relative overflow-hidden font-semibold transition-[transform,box-shadow,background-color,border-color,opacity] select-none cursor-pointer',
     // 3. Pressed Depth Offset
-    effects.pressedDepthOffset ? 'active:translate-y-[1.5px] active:scale-[0.98]' : '',
-    // 7. Scale Bounce on Hover
-    effects.scaleBounceOnHover ? 'hover:scale-[1.03] active:scale-[0.98]' : '',
-    // 4. Neon Pulse / Breathing Border (applied to primary button)
-    effects.neonPulseBorder && isPrimary ? 'animate-pulse' : '',
+    effects.pressedDepthOffset ? 'active:translate-y-[1.5px] active:scale-[0.985]' : '',
+    // 7. Scale Bounce & Subtle Lift on Hover
+    effects.scaleBounceOnHover ? 'hover:-translate-y-[1.5px] hover:scale-[1.025] active:scale-[0.985]' : '',
+    // 4. Breathing Luminous Halo on Primary Install Button (no opacity fade!)
+    effects.neonPulseBorder && isPrimary && !disabled ? 'animate-install-glow' : '',
     // 8. Shake Error Animation
     shakeTrigger && effects.shakeErrorAnimation ? 'animate-shake' : '',
     // 10. Smooth Color Fade
-    effects.smoothColorFade ? 'duration-200 ease-out' : 'duration-75',
+    effects.smoothColorFade ? 'duration-200 [transition-timing-function:cubic-bezier(0.16,1,0.3,1)]' : 'duration-75',
     // 9. Glassmorphism Blur Highlight
     effects.glassmorphismBlur ? 'backdrop-blur-sm' : '',
     className,
   ].filter(Boolean).join(' ');
+
+  const dynamicStyle: React.CSSProperties = {
+    backgroundColor: baseBg,
+    borderColor: baseBorder,
+    color: textColor,
+    ...(effects.neonPulseBorder && isPrimary
+      ? ({
+          '--aegis-glow-soft': hexToGlow(accentColor, 0.4),
+          '--aegis-glow-strong': hexToGlow(accentColor, 0.85),
+        } as React.CSSProperties)
+      : {}),
+    ...style,
+  };
 
   return (
     <button
@@ -78,17 +106,22 @@ export const EffectButton: React.FC<EffectButtonProps> = ({
       className={classes}
       onClick={handleClick}
       disabled={disabled}
-      style={{
-        backgroundColor: baseBg,
-        borderColor: baseBorder,
-        color: textColor,
-        ...style,
-      }}
+      style={dynamicStyle}
       {...props}
     >
+      {/* Subtle top glass specular bevel */}
+      {effects.glassmorphismBlur && !disabled && (
+        <span
+          className="pointer-events-none absolute inset-x-0 top-0 h-[45%]"
+          style={{
+            background: 'linear-gradient(180deg, rgba(255,255,255,0.18) 0%, rgba(255,255,255,0) 100%)',
+          }}
+        />
+      )}
+
       {/* 2. Hover Glow / Shimmer Light Beam */}
       {effects.hoverGlowShimmer && !disabled && (
-        <span className="pointer-events-none absolute inset-0 -translate-x-full group-hover:animate-shimmer bg-gradient-to-r from-transparent via-white/20 to-transparent skew-x-[-20deg]" />
+        <span className="pointer-events-none absolute inset-0 -translate-x-[130%] group-hover:animate-shimmer bg-gradient-to-r from-transparent via-white/30 to-transparent skew-x-[-22deg]" />
       )}
 
       {/* 1. Ripple Wave Circles */}
@@ -96,7 +129,7 @@ export const EffectButton: React.FC<EffectButtonProps> = ({
         ripples.map((r) => (
           <span
             key={r.id}
-            className="pointer-events-none absolute rounded-full bg-white/30 animate-ripple"
+            className="pointer-events-none absolute rounded-full bg-white/35 animate-ripple"
             style={{
               left: r.x,
               top: r.y,

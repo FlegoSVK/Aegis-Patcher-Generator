@@ -1,0 +1,2207 @@
+import { InstallerEffectConfig } from './effectsConfig';
+
+export type NativePlatformType = 'steam' | 'xbox' | 'ubisoft' | 'epic' | 'gog' | 'ea';
+
+export interface NativeCSharpOptions {
+  gameName: string;
+  author: string;
+  authorLink: string;
+  gameVersion: string;
+  translationVersion: string;
+  translationLink: string;
+  validationPath: string;
+  selectedPlatforms: NativePlatformType[];
+  platformPaths: Record<NativePlatformType, string>;
+  steamAppId: string;
+  installRelativePath: string;
+  useExtraFile: boolean;
+  extraFileName: string;
+  extraFileDest: string;
+  usePostTool: boolean;
+  postToolFolder: string;
+  postToolScript: string;
+  promptPostTool: boolean;
+  useNoobTool: boolean;
+  noobToolExecutable: string;
+  fullWindowBackground: boolean;
+  bannerPosition: { x: number; y: number };
+  hasBanner: boolean;
+  hasQrCode: boolean;
+  hasAudio: boolean;
+  colorBg: string;
+  colorSurface: string;
+  colorAccent: string;
+  textColorMain: string;
+  textColorSecondary: string;
+  colorTextTitle: string;
+  colorTextLink: string;
+  colorTextStatus: string;
+  colorTextButton: string;
+  colorTextButtonPrimary: string;
+  colorTextBadge: string;
+  supportText: string;
+  changelog: string;
+  enableThankYouModule: boolean;
+  thankYouText: string;
+  iban: string;
+  effects: InstallerEffectConfig;
+  language: 'sk' | 'cz';
+  t: Record<string, string>;
+}
+
+function escapeXml(unsafe: string): string {
+  return (unsafe || '').replace(/[<>&'"]/g, (c) => {
+    switch (c) {
+      case '<': return '&lt;';
+      case '>': return '&gt;';
+      case '&': return '&amp;';
+      case "'": return '&apos;';
+      case '"': return '&quot;';
+      default: return c;
+    }
+  });
+}
+
+function escapeCSharpString(str: string): string {
+  return (str || '')
+    .replace(/\\/g, '\\\\')
+    .replace(/"/g, '\\"')
+    .replace(/\r/g, '\\r')
+    .replace(/\n/g, '\\n');
+}
+
+function escapeCSharpVerbatim(str: string): string {
+  return (str || '').replace(/"/g, '""');
+}
+
+function lightenWpfHex(hexRaw: string, factor: number): string {
+  const clean = (hexRaw || '3E4B37').replace('#', '').trim();
+  const full =
+    clean.length === 3
+      ? clean
+          .split('')
+          .map((c) => c + c)
+          .join('')
+      : clean.padEnd(6, '0').slice(0, 6);
+  const rBase = parseInt(full.slice(0, 2), 16) || 62;
+  const gBase = parseInt(full.slice(2, 4), 16) || 75;
+  const bBase = parseInt(full.slice(4, 6), 16) || 55;
+  const r = Math.min(255, Math.round(rBase + (255 - rBase) * factor));
+  const g = Math.min(255, Math.round(gBase + (255 - gBase) * factor));
+  const b = Math.min(255, Math.round(bBase + (255 - bBase) * factor));
+  return `#${r.toString(16).padStart(2, '0')}${g.toString(16).padStart(2, '0')}${b.toString(16).padStart(2, '0')}`.toUpperCase();
+}
+
+function sanitizeVersionNumber(versionStr: string): string {
+  const nums = (versionStr || '').match(/\d+/g);
+  if (!nums || nums.length === 0) return '1.0.0.0';
+  const parts = [
+    nums[0] || '1',
+    nums[1] || '0',
+    nums[2] || '0',
+    nums[3] || '0',
+  ].map((n) => {
+    const v = parseInt(n, 10);
+    return isNaN(v) ? '0' : String(Math.min(65534, Math.max(0, v)));
+  });
+  return parts.join('.');
+}
+
+export function generateSafeExeBaseName(gameName: string): string {
+  const cleaned = (gameName || 'Preklad')
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .replace(/[^a-zA-Z0-9]+/g, '_')
+    .replace(/^_+|_+$/g, '');
+  return cleaned || 'Preklad';
+}
+
+/**
+ * Generates clean Windows PE AssemblyInfo.cs metadata (reduces AV false positives).
+ */
+export function generateAssemblyInfoCs(opts: NativeCSharpOptions): string {
+  const ver = sanitizeVersionNumber(opts.translationVersion);
+  const title = escapeCSharpString(`${opts.gameName || 'Game'} - Preklad Installer`);
+  const desc = escapeCSharpString(`Komunitný preklad hry ${opts.gameName || 'Game'} (${opts.translationVersion || 'v1.0'})`);
+  const company = escapeCSharpString(opts.author || 'Community Translator');
+  const product = escapeCSharpString(`${opts.gameName || 'Game'} Localization Installer`);
+  const year = new Date().getFullYear();
+  const copyright = escapeCSharpString(`Copyright (c) ${year} ${opts.author || 'Community Translator'}`);
+
+  return `using System.Reflection;
+using System.Runtime.InteropServices;
+
+[assembly: AssemblyTitle("${title}")]
+[assembly: AssemblyDescription("${desc}")]
+[assembly: AssemblyConfiguration("Release")]
+[assembly: AssemblyCompany("${company}")]
+[assembly: AssemblyProduct("${product}")]
+[assembly: AssemblyCopyright("${copyright}")]
+[assembly: AssemblyTrademark("")]
+[assembly: AssemblyCulture("")]
+[assembly: ComVisible(false)]
+[assembly: AssemblyVersion("${ver}")]
+[assembly: AssemblyFileVersion("${ver}")]
+`;
+}
+
+/**
+ * Generates a clean Windows 10/11 DPI-aware app.manifest with safe asInvoker execution level.
+ */
+export function generateAppManifest(opts: NativeCSharpOptions): string {
+  const safeId = generateSafeExeBaseName(opts.gameName);
+  return `<?xml version="1.0" encoding="utf-8"?>
+<assembly manifestVersion="1.0" xmlns="urn:schemas-microsoft-com:asm.v1">
+  <assemblyIdentity version="1.0.0.0" name="${safeId}.Installer"/>
+  <trustInfo xmlns="urn:schemas-microsoft-com:asm.v2">
+    <security>
+      <requestedPrivileges xmlns="urn:schemas-microsoft-com:asm.v3">
+        <requestedExecutionLevel level="asInvoker" uiAccess="false" />
+      </requestedPrivileges>
+    </security>
+  </trustInfo>
+  <compatibility xmlns="urn:schemas-microsoft-com:compatibility.v1">
+    <application>
+      <!-- Windows 10 and Windows 11 -->
+      <supportedOS Id="{8e0f7a12-bfb3-4fe8-b9a5-48fd50a15a9a}" />
+      <!-- Windows 8.1 -->
+      <supportedOS Id="{1f676c76-80e1-4239-95bb-83d0f6d0da78}" />
+      <!-- Windows 7 -->
+      <supportedOS Id="{35138b9a-5d96-4fbd-8e2d-a2440225f93a}" />
+    </application>
+  </compatibility>
+  <application xmlns="urn:schemas-microsoft-com:asm.v3">
+    <windowsSettings>
+      <dpiAware xmlns="http://schemas.microsoft.com/SMI/2005/WindowsSettings">true/pm</dpiAware>
+    </windowsSettings>
+  </application>
+</assembly>
+`;
+}
+
+/**
+ * Generates the zero-install 1-click Windows build script using Microsoft's built-in csc.exe.
+ */
+export function generateBuildExeBatchScript(opts: NativeCSharpOptions): string {
+  const exeName = `${generateSafeExeBaseName(opts.gameName)}_Preklad_Installer.exe`;
+  const isCz = opts.language === 'cz';
+
+  return `@echo off
+chcp 65001 >nul
+setlocal EnableDelayedExpansion
+title ${isCz ? 'Vytvoření nativního 1-souborového .EXE instalátoru' : 'Vytvorenie natívneho 1-súborového .EXE inštalátora'}
+
+echo ============================================================================
+echo   AEGIS PATCHER STUDIO - ${isCz ? 'NATIVNI C# WPF .EXE KOMPILATOR' : 'NATIVNY C# WPF .EXE KOMPILATOR'}
+echo ============================================================================
+echo.
+
+set "FW64=%WINDIR%\\Microsoft.NET\\Framework64\\v4.0.30319"
+set "FW32=%WINDIR%\\Microsoft.NET\\Framework\\v4.0.30319"
+set "FWDIR="
+
+if exist "%FW64%\\csc.exe" (
+    set "FWDIR=%FW64%"
+) else if exist "%FW32%\\csc.exe" (
+    set "FWDIR=%FW32%"
+)
+
+if "%FWDIR%"=="" (
+    echo [CHYBA] ${isCz ? 'Vestaveny .NET Framework 4.x kompilator nebyl nalezen.' : 'Vstavany .NET Framework 4.x kompilator nebol najdeny.'}
+    pause
+    exit /b 1
+)
+
+if not exist "%~dp0payload.zip" (
+    echo [CHYBA] ${isCz ? 'Chybi soubor payload.zip ve stejne slozce!' : 'Chyba subor payload.zip v rovnakej zlozke!'}
+    pause
+    exit /b 1
+)
+
+set "OUTEXE=%~dp0${exeName}"
+echo [1/2] ${isCz ? 'Kompiluji cisty nativni Windows WPF .EXE...' : 'Kompilujem cisty nativny Windows WPF .EXE...'}
+echo       Kompilator: %FWDIR%\\csc.exe
+echo.
+
+"%FWDIR%\\csc.exe" /nologo /target:winexe /platform:anycpu /optimize+ /utf8output ^
+  /win32icon:"%~dp0app.ico" ^
+  /win32manifest:"%~dp0app.manifest" ^
+  /resource:"%~dp0payload.zip",AegisPayload.zip ^
+  /reference:"%FWDIR%\\WPF\\PresentationFramework.dll" ^
+  /reference:"%FWDIR%\\WPF\\PresentationCore.dll" ^
+  /reference:"%FWDIR%\\WPF\\WindowsBase.dll" ^
+  /reference:"%FWDIR%\\System.Xaml.dll" ^
+  /reference:"%FWDIR%\\System.IO.Compression.dll" ^
+  /reference:"%FWDIR%\\System.IO.Compression.FileSystem.dll" ^
+  /reference:"%FWDIR%\\System.Windows.Forms.dll" ^
+  /reference:"%FWDIR%\\System.Drawing.dll" ^
+  /reference:"%FWDIR%\\System.Core.dll" ^
+  /reference:"%FWDIR%\\System.dll" ^
+  /out:"%OUTEXE%" ^
+  "%~dp0Program.cs" "%~dp0AssemblyInfo.cs"
+
+if errorlevel 1 (
+    echo.
+    echo [CHYBA] ${isCz ? 'Kompilace selhala. Zkontrolujte chybovou zpravu vyse.' : 'Kompilacia zlyhala. Skontrolujte chybovu spravu vyssie.'}
+    pause
+    exit /b 1
+)
+
+for %%A in ("%OUTEXE%") do set "EXESIZE=%%~zA"
+set /a "EXEMB=!EXESIZE! / 1048576"
+echo [2/2] ${isCz ? 'HOTOVO! Jeden cisty .EXE instalator byl uspesne vytvoren:' : 'HOTOVO! Jeden cisty .EXE instalator bol uspesne vytvoreny:'}
+echo.
+echo       ${exeName}  (!EXEMB! MB / !EXESIZE! B)
+echo.
+echo       ${isCz ? 'Hracum staci poslat pouze tento jeden .exe soubor.' : 'Hracom staci poslat iba tento jeden .exe subor.'}
+echo ============================================================================
+echo.
+set /p "RUNNOW=${isCz ? 'Chcete novy .EXE instalator hned otestovat? [A/N]: ' : 'Chcete novy .EXE instalator hned otestovat? [A/N]: '}"
+if /i "%RUNNOW%"=="A" start "" "%OUTEXE%"
+if /i "%RUNNOW%"=="Y" start "" "%OUTEXE%"
+exit /b 0
+`;
+}
+
+/**
+ * Generates concise README_EXE.txt explaining the 1-click build and anti-AV tips.
+ */
+export function generateNativeExeReadme(opts: NativeCSharpOptions): string {
+  const exeName = `${generateSafeExeBaseName(opts.gameName)}_Preklad_Installer.exe`;
+  const isCz = opts.language === 'cz';
+
+  if (isCz) {
+    return `====================================================================
+  NATIVNÍ 1-SOUBOROVÝ C# WPF .EXE BUILD - ${opts.gameName}
+====================================================================
+
+JAK VYTVOŘIT FINÁLNÍ .EXE (BEZ INSTALACE DALŠÍCH PROGRAMŮ):
+1. Rozbalte celý tento ZIP archiv do prázdné složky na Windows.
+2. Dvakrát klikněte na soubor "Vytvorit_EXE.bat".
+3. Windows použije svůj vestavěný oficiální Microsoft C# kompilátor
+   a během ~2 sekund vytvoří jediný soubor:
+   -> ${exeName}
+
+CO OBSAHUJE VÝSLEDNÝ .EXE SOUBOR:
+- Všechny soubory překladu, banner, QR kód i zvuk uložené přímo uvnitř.
+- Přesný váš WPF design a luxusní animace průběhu (60 FPS na pozadí).
+- Žádný PowerShell, žádný cmd.exe ani rozbalování do %TEMP% (čisté pro AV).
+- Plná Windows PE metadata, vlastní ikona a bezpečný manifest (asInvoker).
+
+TIP PRO WINDOWS SMARTSCREEN:
+Nový nepodepsaný .exe soubor může u prvních hráčů zobrazit modré okno
+SmartScreen ("Neznámý vydavatel"). Pokud chcete upozornění minimalizovat:
+- Můžete výsledný .exe zdarma nahlásit Microsoftu jako legitimní software na:
+  https://www.microsoft.com/en-us/wdsi/filesubmission
+- Případně jej podepsat vlastním Code Signing certifikátem (signtool.exe).
+`;
+  }
+
+  return `====================================================================
+  NATÍVNY 1-SÚBOROVÝ C# WPF .EXE BUILD - ${opts.gameName}
+====================================================================
+
+AKO VYTVORIŤ FINÁLNY .EXE (BEZ INŠTALÁCIE ĎALŠÍCH PROGRAMOV):
+1. Rozbaľte celý tento ZIP archív do prázdnej zložky na Windows.
+2. Dvakrát kliknite na súbor "Vytvorit_EXE.bat".
+3. Windows použije svoj vstavaný oficiálny Microsoft C# kompilátor
+   a počas ~2 sekúnd vytvorí jediný súbor:
+   -> ${exeName}
+
+ČO OBSAHUJE VÝSLEDNÝ .EXE SÚBOR:
+- Všetky súbory prekladu, banner, QR kód aj zvuk uložené priamo vnútri.
+- Presný váš WPF dizajn a luxusné animácie priebehu (60 FPS na pozadí).
+- Žiadny PowerShell, žiadny cmd.exe ani rozbaľovanie do %TEMP% (čisté pre AV).
+- Plné Windows PE metadáta, vlastná ikona a bezpečný manifest (asInvoker).
+
+TIP PRE WINDOWS SMARTSCREEN:
+Nový nepodpísaný .exe súbor môže u prvých hráčov zobraziť modré okno
+SmartScreen ("Neznámy vydavateľ"). Ak chcete upozornenia minimalizovať:
+- Výsledný .exe môžete zadarmo nahlásiť Microsoftu ako legitímny softvér na:
+  https://www.microsoft.com/en-us/wdsi/filesubmission
+- Prípadne ho podpísať vlastným Code Signing certifikátom (signtool.exe).
+`;
+}
+
+/**
+ * Generates strict C# 5.0 WPF Program.cs compatible with built-in Windows csc.exe (.NET Framework 4.x).
+ * Zero PowerShell, zero temp-file extraction, direct in-memory ZipArchive streaming.
+ */
+export function generateNativeCSharpWpfCode(opts: NativeCSharpOptions): string {
+  const t = opts.t;
+  const activeEffects = opts.effects;
+  const eName = escapeXml(opts.gameName || 'Nová Hra');
+  const eAuthor = escapeXml(opts.author || 'Flego');
+  const eGameVersion = escapeXml(opts.gameVersion || 'v1.0');
+  const eTranVersion = escapeXml(opts.translationVersion || 'v1.0');
+  const eColorMain = escapeXml(opts.textColorMain || '#F5F7F2');
+  const eColorSecondary = escapeXml(opts.textColorSecondary || '#919B82');
+  const eColorBg = escapeXml(opts.colorBg || '#111111');
+  const eColorSurface = escapeXml(opts.colorSurface || '#222222');
+  const eColorAccent = escapeXml(opts.colorAccent || '#3E4B37');
+  const eColorTitle = escapeXml(opts.colorTextTitle || eColorMain);
+  const eColorLink = escapeXml(opts.colorTextLink || eColorSecondary);
+  const eColorStatus = escapeXml(opts.colorTextStatus || eColorSecondary);
+  const eColorButton = escapeXml(opts.colorTextButton || eColorMain);
+  const eColorButtonPrimary = escapeXml(opts.colorTextButtonPrimary || eColorMain);
+  const eColorBadge = escapeXml(opts.colorTextBadge || eColorMain);
+
+  const bgHex = eColorBg.replace('#', '');
+  const bgSolid = `#FF${bgHex}`;
+  const bgSemiTrans = `#EE${bgHex}`;
+  const bgHover = '#44000000';
+  const accentHex = eColorAccent.replace('#', '');
+  const accentHover = `#4C${accentHex}`;
+  const accentTrackBorder = `#55${accentHex}`;
+  const accentMidLight = lightenWpfHex(accentHex, 0.38);
+  const accentBrightCore = lightenWpfHex(accentHex, 0.7);
+  const progressStyle = activeEffects.progressBarStyle || 'luxury-sheen';
+
+  const eSupportText = escapeXml(opts.supportText || t.supportTextInput || 'Podpora');
+  const eChangelog = escapeXml(opts.changelog || '');
+  const eThankYouText = escapeXml(opts.thankYouText || '');
+  const eIban = escapeXml(opts.iban || '');
+
+  const orderedPlatforms: NativePlatformType[] = (
+    ['steam', 'xbox', 'ubisoft', 'epic', 'gog', 'ea'] as NativePlatformType[]
+  ).filter((p) => opts.selectedPlatforms.includes(p));
+
+  const allActiveValidationPaths = Array.from(
+    new Set(
+      [
+        ...orderedPlatforms.map((p) => (opts.platformPaths[p] || '').trim()),
+        (opts.validationPath || '').trim(),
+      ].filter(Boolean)
+    )
+  );
+  const eValidationDisplay = escapeXml(
+    allActiveValidationPaths.join(' | ') || opts.validationPath || ''
+  );
+
+  const scriptInstallerTitle = (t.scriptInstallerTitle || 'Inštalácia Prekladu: {name}').replace(
+    '{name}',
+    eName
+  );
+
+  const progressIndicatorMotionXaml =
+    progressStyle === 'luxury-sheen'
+      ? `
+                                <Rectangle Width="110" HorizontalAlignment="Left" IsHitTestVisible="False" RenderTransformOrigin="0.5,0.5">
+                                    <Rectangle.Fill>
+                                        <LinearGradientBrush StartPoint="0,0" EndPoint="1,0">
+                                            <GradientStop Color="#00FFFFFF" Offset="0.0"/>
+                                            <GradientStop Color="#9AFFFFFF" Offset="0.5"/>
+                                            <GradientStop Color="#00FFFFFF" Offset="1.0"/>
+                                        </LinearGradientBrush>
+                                    </Rectangle.Fill>
+                                    <Rectangle.RenderTransform>
+                                        <TransformGroup>
+                                            <SkewTransform AngleX="-24"/>
+                                            <TranslateTransform x:Name="SheenTx" X="-140"/>
+                                        </TransformGroup>
+                                    </Rectangle.RenderTransform>
+                                    <Rectangle.Triggers>
+                                        <EventTrigger RoutedEvent="FrameworkElement.Loaded">
+                                            <BeginStoryboard>
+                                                <Storyboard RepeatBehavior="Forever">
+                                                    <DoubleAnimation Storyboard.TargetName="SheenTx" Storyboard.TargetProperty="X" From="-140" To="560" Duration="0:0:1.85">
+                                                        <DoubleAnimation.EasingFunction>
+                                                            <CubicEase EasingMode="EaseInOut"/>
+                                                        </DoubleAnimation.EasingFunction>
+                                                    </DoubleAnimation>
+                                                </Storyboard>
+                                            </BeginStoryboard>
+                                        </EventTrigger>
+                                    </Rectangle.Triggers>
+                                </Rectangle>
+                                <Border Width="9" HorizontalAlignment="Right" CornerRadius="4" IsHitTestVisible="False">
+                                    <Border.Background>
+                                        <LinearGradientBrush StartPoint="0,0" EndPoint="1,0">
+                                            <GradientStop Color="#00FFFFFF" Offset="0.0"/>
+                                            <GradientStop Color="#EEFFFFFF" Offset="1.0"/>
+                                        </LinearGradientBrush>
+                                    </Border.Background>
+                                </Border>`
+      : progressStyle === 'liquid-energy'
+        ? `
+                                <Rectangle Width="180" HorizontalAlignment="Left" IsHitTestVisible="False">
+                                    <Rectangle.Fill>
+                                        <LinearGradientBrush StartPoint="0,0" EndPoint="1,0">
+                                            <GradientStop Color="#00FFFFFF" Offset="0.0"/>
+                                            <GradientStop Color="#B5FFFFFF" Offset="0.5"/>
+                                            <GradientStop Color="#00FFFFFF" Offset="1.0"/>
+                                        </LinearGradientBrush>
+                                    </Rectangle.Fill>
+                                    <Rectangle.RenderTransform>
+                                        <TranslateTransform x:Name="LiquidTx" X="-180"/>
+                                    </Rectangle.RenderTransform>
+                                    <Rectangle.Triggers>
+                                        <EventTrigger RoutedEvent="FrameworkElement.Loaded">
+                                            <BeginStoryboard>
+                                                <Storyboard RepeatBehavior="Forever">
+                                                    <DoubleAnimation Storyboard.TargetName="LiquidTx" Storyboard.TargetProperty="X" From="-180" To="560" Duration="0:0:2.1">
+                                                        <DoubleAnimation.EasingFunction>
+                                                            <SineEase EasingMode="EaseInOut"/>
+                                                        </DoubleAnimation.EasingFunction>
+                                                    </DoubleAnimation>
+                                                </Storyboard>
+                                            </BeginStoryboard>
+                                        </EventTrigger>
+                                    </Rectangle.Triggers>
+                                </Rectangle>
+                                <Border x:Name="EnergyTip" Width="12" HorizontalAlignment="Right" CornerRadius="5" IsHitTestVisible="False">
+                                    <Border.Background>
+                                        <LinearGradientBrush StartPoint="0,0" EndPoint="1,0">
+                                            <GradientStop Color="#00FFFFFF" Offset="0.0"/>
+                                            <GradientStop Color="#FFFFFFFF" Offset="1.0"/>
+                                        </LinearGradientBrush>
+                                    </Border.Background>
+                                    <Border.Triggers>
+                                        <EventTrigger RoutedEvent="FrameworkElement.Loaded">
+                                            <BeginStoryboard>
+                                                <Storyboard RepeatBehavior="Forever" AutoReverse="True">
+                                                    <DoubleAnimation Storyboard.TargetName="EnergyTip" Storyboard.TargetProperty="Opacity" From="0.5" To="1.0" Duration="0:0:0.9"/>
+                                                </Storyboard>
+                                            </BeginStoryboard>
+                                        </EventTrigger>
+                                    </Border.Triggers>
+                                </Border>`
+        : progressStyle === 'kinetic-stripes'
+          ? `
+                                <Rectangle IsHitTestVisible="False">
+                                    <Rectangle.Fill>
+                                        <DrawingBrush TileMode="Tile" Viewport="0,0,24,24" ViewportUnits="Absolute" Viewbox="0,0,24,24" ViewboxUnits="Absolute">
+                                            <DrawingBrush.Drawing>
+                                                <GeometryDrawing Brush="#48FFFFFF">
+                                                    <GeometryDrawing.Geometry>
+                                                        <PathGeometry Figures="M 0,24 L 12,24 L 24,0 L 12,0 Z"/>
+                                                    </GeometryDrawing.Geometry>
+                                                </GeometryDrawing>
+                                            </DrawingBrush.Drawing>
+                                            <DrawingBrush.Transform>
+                                                <TranslateTransform x:Name="StripeTx" X="0"/>
+                                            </DrawingBrush.Transform>
+                                        </DrawingBrush>
+                                    </Rectangle.Fill>
+                                    <Rectangle.Triggers>
+                                        <EventTrigger RoutedEvent="FrameworkElement.Loaded">
+                                            <BeginStoryboard>
+                                                <Storyboard RepeatBehavior="Forever">
+                                                    <DoubleAnimation Storyboard.TargetName="StripeTx" Storyboard.TargetProperty="X" From="0" To="24" Duration="0:0:0.75"/>
+                                                </Storyboard>
+                                            </BeginStoryboard>
+                                        </EventTrigger>
+                                    </Rectangle.Triggers>
+                                </Rectangle>
+                                <Border Width="8" HorizontalAlignment="Right" CornerRadius="4" IsHitTestVisible="False">
+                                    <Border.Background>
+                                        <LinearGradientBrush StartPoint="0,0" EndPoint="1,0">
+                                            <GradientStop Color="#00FFFFFF" Offset="0.0"/>
+                                            <GradientStop Color="#CCFFFFFF" Offset="1.0"/>
+                                        </LinearGradientBrush>
+                                    </Border.Background>
+                                </Border>`
+          : '';
+
+  const xamlMarkup = `<Window xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Title="${scriptInstallerTitle}" Height="460" Width="540"
+        WindowStartupLocation="CenterScreen"
+        WindowStyle="None"
+        AllowsTransparency="True"
+        Background="Transparent"
+        ResizeMode="NoResize">
+    <Window.Resources>
+        <Style TargetType="Button">
+            <Setter Property="Background" Value="Transparent"/>
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="Button">
+                        <Border Name="border" Background="{TemplateBinding Background}" BorderBrush="{TemplateBinding BorderBrush}" BorderThickness="{TemplateBinding BorderThickness}" CornerRadius="5" ClipToBounds="True">
+                            <Grid>
+                                ${activeEffects.glassmorphismBlur ? `<Border Height="14" VerticalAlignment="Top" IsHitTestVisible="False">
+                                    <Border.Background>
+                                        <LinearGradientBrush StartPoint="0,0" EndPoint="0,1">
+                                            <GradientStop Color="#2BFFFFFF" Offset="0.0"/>
+                                            <GradientStop Color="#00FFFFFF" Offset="1.0"/>
+                                        </LinearGradientBrush>
+                                    </Border.Background>
+                                </Border>` : ''}
+                                ${activeEffects.hoverGlowShimmer ? `<Rectangle x:Name="BtnSheen" Width="72" HorizontalAlignment="Left" IsHitTestVisible="False" Opacity="0" RenderTransformOrigin="0.5,0.5">
+                                    <Rectangle.Fill>
+                                        <LinearGradientBrush StartPoint="0,0" EndPoint="1,0">
+                                            <GradientStop Color="#00FFFFFF" Offset="0.0"/>
+                                            <GradientStop Color="#72FFFFFF" Offset="0.5"/>
+                                            <GradientStop Color="#00FFFFFF" Offset="1.0"/>
+                                        </LinearGradientBrush>
+                                    </Rectangle.Fill>
+                                    <Rectangle.RenderTransform>
+                                        <TransformGroup>
+                                            <SkewTransform AngleX="-22"/>
+                                            <TranslateTransform x:Name="BtnSheenTx" X="-90"/>
+                                        </TransformGroup>
+                                    </Rectangle.RenderTransform>
+                                </Rectangle>` : ''}
+                                <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center" Margin="{TemplateBinding Padding}"/>
+                            </Grid>
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter TargetName="border" Property="Opacity" Value="0.94"/>
+                                ${activeEffects.hoverGlowShimmer ? `<Trigger.EnterActions>
+                                    <BeginStoryboard>
+                                        <Storyboard>
+                                            <DoubleAnimation Storyboard.TargetName="BtnSheenTx" Storyboard.TargetProperty="X" From="-90" To="220" Duration="0:0:0.55">
+                                                <DoubleAnimation.EasingFunction>
+                                                    <CubicEase EasingMode="EaseOut"/>
+                                                </DoubleAnimation.EasingFunction>
+                                            </DoubleAnimation>
+                                            <DoubleAnimation Storyboard.TargetName="BtnSheen" Storyboard.TargetProperty="Opacity" From="0.95" To="0.0" Duration="0:0:0.55"/>
+                                        </Storyboard>
+                                    </BeginStoryboard>
+                                </Trigger.EnterActions>` : ''}
+                            </Trigger>
+                            <Trigger Property="IsPressed" Value="True">
+                                <Setter TargetName="border" Property="Opacity" Value="0.72"/>
+                            </Trigger>
+                            <Trigger Property="IsEnabled" Value="False">
+                                <Setter TargetName="border" Property="Opacity" Value="0.4"/>
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+
+        <Style TargetType="ProgressBar">
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="ProgressBar">
+                        <Border x:Name="PART_Track" CornerRadius="5" Background="{TemplateBinding Background}" BorderBrush="${accentTrackBorder}" BorderThickness="1" ClipToBounds="True">
+                            <Grid>
+                                <Border x:Name="PART_Indicator" HorizontalAlignment="Left" CornerRadius="5" ClipToBounds="True">
+                                    <Grid>
+                                        <Border CornerRadius="5">
+                                            <Border.Background>
+                                                <LinearGradientBrush StartPoint="0,0" EndPoint="1,0">
+                                                    <GradientStop Color="${eColorAccent}" Offset="0.0"/>
+                                                    <GradientStop Color="${accentMidLight}" Offset="0.68"/>
+                                                    <GradientStop Color="${progressStyle === 'classic-clean' ? accentMidLight : accentBrightCore}" Offset="1.0"/>
+                                                </LinearGradientBrush>
+                                            </Border.Background>
+                                        </Border>
+                                        <Border Height="4" VerticalAlignment="Top" CornerRadius="5,5,0,0" IsHitTestVisible="False">
+                                            <Border.Background>
+                                                <LinearGradientBrush StartPoint="0,0" EndPoint="0,1">
+                                                    <GradientStop Color="#55FFFFFF" Offset="0.0"/>
+                                                    <GradientStop Color="#06FFFFFF" Offset="1.0"/>
+                                                </LinearGradientBrush>
+                                            </Border.Background>
+                                        </Border>${progressIndicatorMotionXaml}
+                                    </Grid>
+                                </Border>
+                                <Border x:Name="IndeterminateBar" Width="150" HorizontalAlignment="Left" CornerRadius="5" Visibility="Collapsed" IsHitTestVisible="False">
+                                    <Border.Background>
+                                        <LinearGradientBrush StartPoint="0,0" EndPoint="1,0">
+                                            <GradientStop Color="#00${accentHex}" Offset="0.0"/>
+                                            <GradientStop Color="${accentBrightCore}" Offset="0.5"/>
+                                            <GradientStop Color="#00${accentHex}" Offset="1.0"/>
+                                        </LinearGradientBrush>
+                                    </Border.Background>
+                                    <Border.RenderTransform>
+                                        <TranslateTransform x:Name="IndetTx" X="-160"/>
+                                    </Border.RenderTransform>
+                                </Border>
+                            </Grid>
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsIndeterminate" Value="True">
+                                <Setter TargetName="PART_Indicator" Property="Visibility" Value="Collapsed"/>
+                                <Setter TargetName="IndeterminateBar" Property="Visibility" Value="Visible"/>
+                                <Trigger.EnterActions>
+                                    <BeginStoryboard x:Name="IndetAnim">
+                                        <Storyboard RepeatBehavior="Forever">
+                                            <DoubleAnimation Storyboard.TargetName="IndetTx" Storyboard.TargetProperty="X" From="-160" To="520" Duration="0:0:1.35">
+                                                <DoubleAnimation.EasingFunction>
+                                                    <SineEase EasingMode="EaseInOut"/>
+                                                </DoubleAnimation.EasingFunction>
+                                            </DoubleAnimation>
+                                        </Storyboard>
+                                    </BeginStoryboard>
+                                </Trigger.EnterActions>
+                                <Trigger.ExitActions>
+                                    <StopStoryboard BeginStoryboardName="IndetAnim"/>
+                                </Trigger.ExitActions>
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+    </Window.Resources>
+    <Border Name="MainWindowBorder" CornerRadius="12" Background="${eColorBg}" RenderTransformOrigin="0.5,0.5">
+        <Border.Clip>
+            <RectangleGeometry RadiusX="12" RadiusY="12" Rect="0,0,540,460"/>
+        </Border.Clip>
+        <Grid>
+            <Grid.RowDefinitions>
+                <RowDefinition Height="140"/>
+                <RowDefinition Height="*"/>
+            </Grid.RowDefinitions>
+
+            <Border Grid.Row="0" ${opts.fullWindowBackground ? 'Grid.RowSpan="2"' : ''} ClipToBounds="True">
+                <Image Name="BannerImage" Stretch="UniformToFill" HorizontalAlignment="${opts.bannerPosition.x < 33 ? 'Left' : opts.bannerPosition.x > 66 ? 'Right' : 'Center'}" VerticalAlignment="${opts.bannerPosition.y < 33 ? 'Top' : opts.bannerPosition.y > 66 ? 'Bottom' : 'Center'}"/>
+            </Border>
+            <Rectangle Grid.Row="0" ${opts.fullWindowBackground ? 'Grid.RowSpan="2"' : ''} IsHitTestVisible="False">
+                <Rectangle.Fill>
+                    <LinearGradientBrush StartPoint="0,0" EndPoint="0,1">
+                        <GradientStop Color="#00${bgHex}" Offset="0.0"/>
+                        <GradientStop Color="${opts.fullWindowBackground ? bgSemiTrans : bgSolid}" Offset="${opts.fullWindowBackground ? '0.6' : '1.0'}"/>
+                    </LinearGradientBrush>
+                </Rectangle.Fill>
+            </Rectangle>
+
+            <Button Name="CloseButtonTop" Content="✕" HorizontalAlignment="Right" VerticalAlignment="Top" Margin="10" Width="30" Height="30" Background="${bgHover}" Foreground="${eColorButton}" BorderThickness="0" FontSize="14" Cursor="Hand" Grid.Row="0"/>
+
+            <StackPanel Grid.Row="1" Margin="30,20,30,20" Background="Transparent">
+                <Grid Margin="0,0,0,20">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="*"/>
+                        <ColumnDefinition Width="Auto"/>
+                    </Grid.ColumnDefinitions>
+                    <StackPanel Grid.Column="0">
+                        <TextBlock Text="${scriptInstallerTitle}" FontSize="18" FontWeight="Light" Foreground="${eColorTitle}" TextWrapping="Wrap" Margin="0,0,0,4"/>
+                        <StackPanel Orientation="Horizontal" Margin="0,0,0,2">
+                            <TextBlock Text="${escapeXml(t.scriptAuthor || 'Autor:')} " FontSize="12" Foreground="${eColorSecondary}"/>
+                            <TextBlock Name="AuthorLink" Text="${eAuthor}" FontSize="12" Foreground="${eColorLink}" TextDecorations="Underline" Cursor="Hand"/>
+                        </StackPanel>
+                        <TextBlock Text="${escapeXml(t.scriptForGameVersion || 'Pre verziu hry:')} ${eGameVersion}" FontSize="12" Foreground="${eColorSecondary}" Margin="0,0,0,4"/>
+                        <TextBlock Name="WebLink" Text="${escapeXml(t.scriptTranslationPage || 'Stránka prekladu')}" TextDecorations="Underline" Foreground="${eColorLink}" FontSize="12" Cursor="Hand"/>
+                        <StackPanel Orientation="Horizontal" Margin="0,4,0,0">
+                            <TextBlock Name="SupportLink" Text="${eSupportText}" TextDecorations="Underline" Foreground="${eColorLink}" FontSize="11" Margin="0,0,10,0" Cursor="Hand"/>
+                            <TextBlock Name="ChangelogLink" Text="${escapeXml(t.scriptShowNews || 'Zobraziť novinky')}" TextDecorations="Underline" Foreground="${eColorLink}" FontSize="11" Cursor="Hand"/>
+                        </StackPanel>
+                    </StackPanel>
+                    <StackPanel Grid.Column="1" VerticalAlignment="Top" HorizontalAlignment="Right">
+                        <Border Background="${accentHover}" BorderBrush="${eColorAccent}" BorderThickness="1" CornerRadius="4" Padding="8,4" Margin="0,0,0,4" HorizontalAlignment="Right">
+                            <TextBlock Text="${eTranVersion}" FontSize="10" Foreground="${eColorBadge}" HorizontalAlignment="Center"/>
+                        </Border>
+                        <WrapPanel HorizontalAlignment="Right" MaxWidth="170">
+                            ${orderedPlatforms.includes('steam') ? '<Border Background="#1A2B3C" BorderBrush="#2A475E" BorderThickness="1" CornerRadius="4" Padding="6,3" Margin="2,0,0,3"><TextBlock Text="STEAM" FontSize="8" FontWeight="Bold" Foreground="#66C0F4" HorizontalAlignment="Center"/></Border>' : ''}
+                            ${orderedPlatforms.includes('xbox') ? '<Border Background="#107C10" BorderBrush="#0A5B0A" BorderThickness="1" CornerRadius="4" Padding="6,3" Margin="2,0,0,3"><TextBlock Text="XBOX / PASS" FontSize="8" FontWeight="Bold" Foreground="#FFFFFF" HorizontalAlignment="Center"/></Border>' : ''}
+                            ${orderedPlatforms.includes('ubisoft') ? '<Border Background="#0070ff" BorderBrush="#0080ff" BorderThickness="1" CornerRadius="4" Padding="6,3" Margin="2,0,0,3"><TextBlock Text="UBISOFT" FontSize="8" FontWeight="Bold" Foreground="#FFFFFF" HorizontalAlignment="Center"/></Border>' : ''}
+                            ${orderedPlatforms.includes('epic') ? '<Border Background="#2a2a2a" BorderBrush="#3f3f3f" BorderThickness="1" CornerRadius="4" Padding="6,3" Margin="2,0,0,3"><TextBlock Text="EPIC" FontSize="8" FontWeight="Bold" Foreground="#FFFFFF" HorizontalAlignment="Center"/></Border>' : ''}
+                            ${orderedPlatforms.includes('gog') ? '<Border Background="#5c2f82" BorderBrush="#743b9c" BorderThickness="1" CornerRadius="4" Padding="6,3" Margin="2,0,0,3"><TextBlock Text="GOG" FontSize="8" FontWeight="Bold" Foreground="#FFFFFF" HorizontalAlignment="Center"/></Border>' : ''}
+                            ${orderedPlatforms.includes('ea') ? '<Border Background="#ff4747" BorderBrush="#ff6b6b" BorderThickness="1" CornerRadius="4" Padding="6,3" Margin="2,0,0,3"><TextBlock Text="EA" FontSize="8" FontWeight="Bold" Foreground="#FFFFFF" HorizontalAlignment="Center"/></Border>' : ''}
+                        </WrapPanel>
+                        ${opts.useNoobTool ? '<Border Background="#4A154B" BorderBrush="#8A258C" BorderThickness="1" CornerRadius="4" Padding="8,3" Margin="0,2,0,0" HorizontalAlignment="Right"><TextBlock Text="Text Tool" FontSize="8" FontWeight="Bold" Foreground="#FFFFFF" HorizontalAlignment="Center"/></Border>' : ''}
+                    </StackPanel>
+                </Grid>
+
+                <StackPanel Orientation="Horizontal" Margin="0,0,0,5">
+                    <TextBlock Text="${escapeXml(t.scriptGamePath || 'Cesta k hre:')}" FontSize="12" Foreground="${eColorSecondary}"/>
+                    <TextBlock Text="(${escapeXml(t.scriptValidation || 'Overenie')}: ${eValidationDisplay})" FontSize="10" Foreground="#4A5A40" Margin="8,2,0,0" FontStyle="Italic" MaxWidth="360" TextTrimming="CharacterEllipsis"/>
+                </StackPanel>
+                <Grid>
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="*"/>
+                        <ColumnDefinition Width="Auto"/>
+                    </Grid.ColumnDefinitions>
+                    <TextBox Name="PathTextBox" Grid.Column="0" Height="32" FontSize="12" VerticalContentAlignment="Center" Background="${eColorSurface}" Foreground="${eColorMain}" BorderBrush="${accentHover}" BorderThickness="1" Padding="8,0,8,0"/>
+                    <Button Name="BrowseButton" Content="${escapeXml(t.scriptBrowse || 'Prehľadávať...')}" Grid.Column="1" Width="100" Margin="10,0,0,0" Background="${accentHover}" Foreground="${eColorButton}" BorderThickness="0" Cursor="Hand" FontSize="11" Height="32"/>
+                </Grid>
+
+                <Grid Margin="0,20,0,5">
+                    <StackPanel Orientation="Horizontal" HorizontalAlignment="Left">
+                        <TextBlock Name="StatusText" Text="${escapeXml(t.scriptReady || 'Pripravený na inštaláciu')}" Foreground="${eColorStatus}" FontSize="10" TextWrapping="NoWrap"/>
+                        <TextBlock Name="VerifiedIcon" Text="✔ Verified" Foreground="#4ade80" FontSize="10" Margin="5,0,0,0" Visibility="Collapsed" FontWeight="Bold"/>
+                    </StackPanel>
+                    <TextBlock Name="ProgressPercent" Text="0%" Foreground="${eColorStatus}" FontSize="10" HorizontalAlignment="Right"/>
+                </Grid>
+                <ProgressBar Name="InstallProgress" Height="10" Minimum="0" Maximum="100" Background="${eColorSurface}" Foreground="${eColorAccent}" BorderThickness="0" Margin="0,0,0,18" IsIndeterminate="False"/>
+
+                <StackPanel Orientation="Horizontal" HorizontalAlignment="Right">
+                    <Button Name="UninstallButton" Content="${escapeXml(t.scriptUninstall || 'Odinštalovať')}" Width="100" Height="32" Margin="0,0,10,0" Background="#993333" Foreground="${eColorButton}" BorderThickness="0" FontSize="12" FontWeight="Bold" Cursor="Hand" Visibility="Collapsed"/>
+                    <Button Name="CloseButton" Content="${escapeXml(t.scriptClose || 'Zavrieť')}" Width="100" Height="32" Margin="0,0,10,0" Background="${accentHover}" Foreground="${eColorButton}" BorderThickness="0" FontSize="12" Cursor="Hand"/>
+                    <Button Name="InstallButton" Content="${escapeXml(t.scriptInstall || 'Inštalovať')}" Width="140" Height="32" Background="${eColorAccent}" Foreground="${eColorButtonPrimary}" BorderThickness="0" FontSize="12" FontWeight="Bold" Cursor="Hand"/>
+                </StackPanel>
+            </StackPanel>
+
+            <Grid Name="QrOverlay" Visibility="Collapsed" Background="#CC000000" Grid.Row="0" Grid.RowSpan="2" Panel.ZIndex="100">
+                <Border Background="${eColorSurface}" BorderBrush="${eColorAccent}" BorderThickness="1" CornerRadius="8" Margin="40" Padding="20" HorizontalAlignment="Center" VerticalAlignment="Center">
+                    <StackPanel>
+                        <TextBlock Text="${escapeXml(t.thankYouSupportTitle || t.scriptSupportTitle || 'Podpora prekladu')}" FontSize="16" FontWeight="Bold" Foreground="${eColorTitle}" Margin="0,0,0,5" HorizontalAlignment="Center"/>
+                        <TextBlock Text="${escapeXml(t.thankYouSupportDesc || '')}" FontSize="10" Foreground="${eColorSecondary}" Margin="0,0,0,15" HorizontalAlignment="Center" TextWrapping="Wrap" MaxWidth="250"/>
+                        ${opts.hasQrCode ? `<Image Name="QrImage" Width="160" Height="160" Stretch="Uniform" Margin="0,0,0,15" HorizontalAlignment="Center" Cursor="Hand" ToolTip="${escapeXml(t.scriptZoom || 'Kliknutím zväčšíte')}"/>` : ''}
+                        ${eIban ? `<StackPanel Margin="0,0,0,15">
+                            <Grid>
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*"/>
+                                    <ColumnDefinition Width="Auto"/>
+                                </Grid.ColumnDefinitions>
+                                <TextBlock Text="IBAN:" Foreground="${eColorSecondary}" FontSize="10" VerticalAlignment="Center"/>
+                                <TextBlock Name="IbanCopiedText" Text="${escapeXml(t.ibanCopied || 'Skopírované')}" Foreground="#4ade80" FontSize="10" VerticalAlignment="Center" Grid.Column="1" Visibility="Collapsed"/>
+                            </Grid>
+                            <Grid Margin="0,2,0,0">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*"/>
+                                    <ColumnDefinition Width="32"/>
+                                </Grid.ColumnDefinitions>
+                                <TextBox Name="IbanTextBox" Text="${eIban}" Background="${eColorBg}" Foreground="${eColorMain}" BorderBrush="${eColorAccent}" BorderThickness="1" Padding="4" IsReadOnly="True" FontSize="11" FontFamily="Consolas, monospace" Grid.Column="0"/>
+                                <Button Name="CopyIbanBtn" Content="📋" Background="${eColorSurface}" Foreground="${eColorMain}" BorderBrush="${eColorAccent}" BorderThickness="0,1,1,1" Grid.Column="1" Cursor="Hand" FontSize="12"/>
+                            </Grid>
+                        </StackPanel>` : ''}
+                        <Button Name="CloseQrButton" Content="${escapeXml(t.scriptClose || 'Zavrieť')}" Width="100" Height="30" Background="${eColorAccent}" Foreground="${eColorButtonPrimary}" BorderThickness="0" FontSize="12" FontWeight="Bold" Cursor="Hand" HorizontalAlignment="Center"/>
+                    </StackPanel>
+                </Border>
+            </Grid>
+
+            ${opts.hasQrCode ? `<Grid Name="QrFullscreenOverlay" Visibility="Collapsed" Background="#F2000000" Grid.Row="0" Grid.RowSpan="2" Cursor="Hand" Panel.ZIndex="110">
+                <Image Name="QrFullscreenImage" Stretch="Uniform" Margin="40"/>
+            </Grid>` : ''}
+
+            <Grid Name="ChangelogOverlay" Visibility="Collapsed" Background="#CC000000" Grid.Row="0" Grid.RowSpan="2" Panel.ZIndex="100">
+                <Border Background="${eColorSurface}" BorderBrush="${eColorAccent}" BorderThickness="1" CornerRadius="8" Margin="40" Padding="20" MaxWidth="440" MaxHeight="300" HorizontalAlignment="Center" VerticalAlignment="Center">
+                    <Grid>
+                        <Grid.RowDefinitions>
+                            <RowDefinition Height="Auto"/>
+                            <RowDefinition Height="*"/>
+                            <RowDefinition Height="Auto"/>
+                        </Grid.RowDefinitions>
+                        <TextBlock Text="${escapeXml(t.scriptNewsTitle || 'Novinky v tejto verzii')}" FontSize="16" FontWeight="Bold" Foreground="${eColorTitle}" Margin="0,0,0,15" Grid.Row="0"/>
+                        <ScrollViewer Grid.Row="1" VerticalScrollBarVisibility="Auto" Margin="0,0,0,15">
+                            <TextBlock Text="${eChangelog}" Foreground="${eColorSecondary}" FontSize="12" TextWrapping="Wrap"/>
+                        </ScrollViewer>
+                        <Button Name="CloseChangelogButton" Content="${escapeXml(t.scriptClose || 'Zavrieť')}" Width="100" Height="30" Background="${eColorAccent}" Foreground="${eColorButtonPrimary}" BorderThickness="0" FontSize="12" FontWeight="Bold" Cursor="Hand" HorizontalAlignment="Right" Grid.Row="2"/>
+                    </Grid>
+                </Border>
+            </Grid>
+
+            ${opts.enableThankYouModule ? `<Grid Name="ThankYouOverlay" Visibility="Collapsed" Background="${opts.fullWindowBackground ? bgSemiTrans : bgSolid}" Grid.Row="0" Grid.RowSpan="2" Panel.ZIndex="50">
+                <StackPanel Margin="30,40,30,30">
+                    <TextBlock Text="${eName}" FontSize="24" FontWeight="Bold" Foreground="${eColorTitle}" Margin="0,0,0,20"/>
+                    <ScrollViewer VerticalScrollBarVisibility="Auto" Height="260" Margin="0,0,0,20">
+                        <TextBlock Text="${eThankYouText}" Foreground="${eColorSecondary}" FontSize="14" TextWrapping="Wrap"/>
+                    </ScrollViewer>
+                    <Grid>
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*"/>
+                            <ColumnDefinition Width="15"/>
+                            <ColumnDefinition Width="*"/>
+                        </Grid.ColumnDefinitions>
+                        <Button Name="ThankYouCloseBtn" Content="${escapeXml(t.thankYouBtnClose || 'Zavrieť a hrať')}" Grid.Column="0" Height="40" Background="${accentHover}" Foreground="${eColorButton}" BorderThickness="0" FontSize="12" FontWeight="Bold" Cursor="Hand"/>
+                        ${opts.hasQrCode || eIban ? `<Button Name="ThankYouSupportBtn" Content="${escapeXml(t.thankYouBtnSupport || 'Podporiť')}" Grid.Column="2" Height="40" Background="${eColorAccent}" Foreground="${eColorButtonPrimary}" BorderThickness="0" FontSize="12" FontWeight="Bold" Cursor="Hand"/>` : ''}
+                    </Grid>
+                </StackPanel>
+            </Grid>` : ''}
+
+            <Canvas Name="ParticleCanvas" Grid.Row="0" Grid.RowSpan="2" Panel.ZIndex="200" IsHitTestVisible="False"/>
+        </Grid>
+    </Border>
+</Window>`;
+
+  const csPlatformEntries = orderedPlatforms
+    .map((p) => {
+      const rawPath = ((opts.platformPaths[p] || '').trim() || (opts.validationPath || '').trim())
+        .replace(/\//g, '\\')
+        .replace(/^[\\/]+/, '')
+        .trim();
+      return `            new PlatformConfig("${p}", "${escapeCSharpString(rawPath)}")`;
+    })
+    .join(',\n');
+
+  const csAllValPaths = allActiveValidationPaths
+    .map((vp) => `"${escapeCSharpString(vp.replace(/\//g, '\\').replace(/^[\\/]+/, '').trim())}"`)
+    .join(', ');
+
+  const isCz = opts.language === 'cz';
+
+  return `// ============================================================================
+// Native Single-File C# 5.0 WPF Localization Installer
+// Clean Managed .NET Framework 4.x Architecture (Zero PowerShell / Zero Temp)
+// ============================================================================
+using System;
+using System.Collections.Generic;
+using System.Diagnostics;
+using System.IO;
+using System.IO.Compression;
+using System.Media;
+using System.Reflection;
+using System.Text;
+using System.Text.RegularExpressions;
+using System.Threading;
+using System.Windows;
+using System.Windows.Controls;
+using System.Windows.Input;
+using System.Windows.Markup;
+using System.Windows.Media;
+using System.Windows.Media.Animation;
+using System.Windows.Media.Effects;
+using System.Windows.Media.Imaging;
+using System.Windows.Threading;
+using Microsoft.Win32;
+using WinForms = System.Windows.Forms;
+
+namespace AegisNativeInstaller
+{
+    internal sealed class PlatformConfig
+    {
+        public string Platform;
+        public string SubPath;
+        public PlatformConfig(string platform, string subPath)
+        {
+            Platform = platform;
+            SubPath = subPath;
+        }
+    }
+
+    internal static class Program
+    {
+        private const string ResourcePayloadName = "AegisPayload.zip";
+        private static readonly string AccentHex = "${escapeCSharpString(eColorAccent)}";
+        private static readonly string ValidationPathPrimary = "${escapeCSharpString((allActiveValidationPaths[0] || opts.validationPath || '').replace(/\//g, '\\').replace(/^[\\/]+/, '').trim())}";
+        private static readonly string[] AllValidationPaths = new string[] { ${csAllValPaths} };
+        private static readonly PlatformConfig[] PlatformSearchConfigs = new PlatformConfig[]
+        {
+${csPlatformEntries}
+        };
+        private static readonly string SteamAppId = "${escapeCSharpString((opts.steamAppId || '').trim())}";
+        private static readonly string InstallRelativePath = "${escapeCSharpString((opts.installRelativePath || '').replace(/\//g, '\\').replace(/^[\\/]+/, '').trim())}";
+        private static readonly bool UseExtraFile = ${opts.useExtraFile ? 'true' : 'false'};
+        private static readonly string ExtraFileName = "${escapeCSharpString((opts.extraFileName || '').trim())}";
+        private static readonly string ExtraFileDest = "${escapeCSharpString((opts.extraFileDest || '').trim())}";
+        private static readonly bool UsePostTool = ${opts.usePostTool ? 'true' : 'false'};
+        private static readonly bool PromptPostTool = ${opts.promptPostTool ? 'true' : 'false'};
+        private static readonly string PostToolFolder = "${escapeCSharpString((opts.postToolFolder || '').trim())}";
+        private static readonly string PostToolScript = "${escapeCSharpString((opts.postToolScript || '').trim())}";
+        private static readonly bool UseNoobTool = ${opts.useNoobTool ? 'true' : 'false'};
+        private static readonly string NoobToolExecutable = "${escapeCSharpString((opts.noobToolExecutable || '').replace(/\//g, '\\').replace(/^[\\/]+/, '').trim())}";
+        private static readonly string AppTranslationLink = "${escapeCSharpString(opts.translationLink || '')}";
+        private static readonly string AppAuthorLink = "${escapeCSharpString(opts.authorLink || '')}";
+        private static readonly string IbanValue = "${escapeCSharpString(opts.iban || '')}";
+
+        private static readonly bool FxWindowTransitions = ${activeEffects.windowTransitions ? 'true' : 'false'};
+        private static readonly bool FxSoundClick = ${activeEffects.soundClickFeedback ? 'true' : 'false'};
+        private static readonly bool FxScaleBounce = ${activeEffects.scaleBounceOnHover ? 'true' : 'false'};
+        private static readonly bool FxPressedDepth = ${activeEffects.pressedDepthOffset ? 'true' : 'false'};
+        private static readonly bool FxNeonGlow = ${activeEffects.neonPulseBorder ? 'true' : 'false'};
+        private static readonly bool FxShakeError = ${activeEffects.shakeErrorAnimation ? 'true' : 'false'};
+        private static readonly bool FxParticleBurst = ${activeEffects.successParticleBurst ? 'true' : 'false'};
+
+        private static readonly string MsgReady = "${escapeCSharpString(t.scriptReady || 'Pripravený na inštaláciu')}";
+        private static readonly string MsgInstall = "${escapeCSharpString(t.scriptInstall || 'Inštalovať')}";
+        private static readonly string MsgUpdate = "${escapeCSharpString(t.scriptUpdate || 'Aktualizovať')}";
+        private static readonly string MsgInstalling = "${escapeCSharpString(t.scriptInstalling || 'Inštalujem...')}";
+        private static readonly string MsgDone = "${escapeCSharpString(t.scriptDone || 'HOTOVO')}";
+        private static readonly string MsgInstalled = "${escapeCSharpString(t.scriptInstalled || 'Nainštalované')}";
+        private static readonly string MsgUninstalling = "${escapeCSharpString(t.scriptUninstalling || 'Odinštalujem...')}";
+        private static readonly string MsgUninstalled = "${escapeCSharpString(t.scriptUninstalled || 'Odinštalované')}";
+        private static readonly string MsgSelectFolder = "${escapeCSharpString(t.scriptSelectFolder || 'Vyberte zložku s hrou:')}";
+        private static readonly string MsgNoPath = "${escapeCSharpString(isCz ? 'Nejprve vyberte platnou složku se hrou!' : 'Najprv vyberte platnú zložku s hrou!')}";
+        private static readonly string MsgInvalidPathTitle = "${escapeCSharpString(isCz ? 'Upozornění' : 'Upozornenie')}";
+        private static readonly string MsgRunningGame = "${escapeCSharpString(isCz ? 'Zjistili jsme, že hra je momentálně spuštěná ({0}).\n\nAby se předešlo chybě uzamčených souborů, je potřeba hru před instalací ukončit.\n\nChcete hru nyní automaticky ukončit a pokračovat?' : 'Zistili sme, že hra je momentálne spustená ({0}).\n\nAby sa predišlo chybe uzamknutých súborov, je potrebné hru pred inštaláciou ukončiť.\n\nChcete hru teraz automaticky ukončiť a pokračovať?')}";
+        private static readonly string MsgRunningGameTitle = "${escapeCSharpString(isCz ? 'Hra je spuštěná' : 'Hra je spustená')}";
+        private static readonly string MsgAdminNeeded = "${escapeCSharpString(isCz ? 'Chybí oprávnění pro zápis do vybrané složky (např. Program Files).\n\nKlikněte na instalátor pravým tlačítkem myši a zvolte "Spustit jako správce".' : 'Chýbajú oprávnenia na zápis do vybranej zložky (napr. Program Files).\n\nKliknite na inštalátor pravým tlačidlom myši a zvoľte "Spustiť ako správca".')}";
+        private static readonly string MsgConfirmUninstall = "${escapeCSharpString(isCz ? 'Opravdu chcete odinstalovat překlad a obnovit původní soubory ze zálohy?' : 'Naozaj chcete odinštalovať preklad a obnoviť pôvodné súbory zo zálohy?')}";
+        private static readonly string MsgPostToolPrompt = "${escapeCSharpString(isCz ? 'Překlad byl nakopírován. Chcete nyní spustit pomocný nástroj ({0})?' : 'Preklad bol nakopírovaný. Chcete teraz spustiť pomocný nástroj ({0})?')}";
+
+        private static Window _window;
+        private static TextBox _pathTextBox;
+        private static Button _browseButton;
+        private static Button _installButton;
+        private static Button _uninstallButton;
+        private static Button _closeButton;
+        private static Button _closeButtonTop;
+        private static TextBlock _statusText;
+        private static TextBlock _verifiedIcon;
+        private static TextBlock _progressPercent;
+        private static ProgressBar _installProgress;
+        private static Canvas _particleCanvas;
+        private static UIElement _qrOverlay;
+        private static UIElement _qrFullscreenOverlay;
+        private static UIElement _changelogOverlay;
+        private static UIElement _thankYouOverlay;
+        private static DispatcherTimer _hideOverlayTimer;
+        private static UIElement _hideOverlayElem;
+        private static MemoryStream _clickSoundStream;
+        private static SoundPlayer _soundPlayer;
+        private static bool _isInstalledDone = false;
+        private static bool _isBusy = false;
+
+        private static readonly string WindowXaml = @"${escapeCSharpVerbatim(xamlMarkup)}";
+
+        [STAThread]
+        public static void Main()
+        {
+            try
+            {
+                Application app = new Application();
+                _window = (Window)XamlReader.Parse(WindowXaml);
+                BindUiControls();
+                LoadEmbeddedMediaFromMemory();
+                WireEventsAndEffects();
+                AutoDetectGamePath();
+                app.Run(_window);
+            }
+            catch (Exception ex)
+            {
+                WinForms.MessageBox.Show(
+                    "Nastala neočakávaná chyba pri štarte inštalátora:\\n" + ex.Message,
+                    "Aegis Installer",
+                    WinForms.MessageBoxButtons.OK,
+                    WinForms.MessageBoxIcon.Error
+                );
+            }
+        }
+
+        private static void BindUiControls()
+        {
+            _pathTextBox = _window.FindName("PathTextBox") as TextBox;
+            _browseButton = _window.FindName("BrowseButton") as Button;
+            _installButton = _window.FindName("InstallButton") as Button;
+            _uninstallButton = _window.FindName("UninstallButton") as Button;
+            _closeButton = _window.FindName("CloseButton") as Button;
+            _closeButtonTop = _window.FindName("CloseButtonTop") as Button;
+            _statusText = _window.FindName("StatusText") as TextBlock;
+            _verifiedIcon = _window.FindName("VerifiedIcon") as TextBlock;
+            _progressPercent = _window.FindName("ProgressPercent") as TextBlock;
+            _installProgress = _window.FindName("InstallProgress") as ProgressBar;
+            _particleCanvas = _window.FindName("ParticleCanvas") as Canvas;
+            _qrOverlay = _window.FindName("QrOverlay") as UIElement;
+            _qrFullscreenOverlay = _window.FindName("QrFullscreenOverlay") as UIElement;
+            _changelogOverlay = _window.FindName("ChangelogOverlay") as UIElement;
+            _thankYouOverlay = _window.FindName("ThankYouOverlay") as UIElement;
+        }
+
+        private static byte[] ReadEntryFromEmbeddedZip(string expectedEntryName)
+        {
+            try
+            {
+                Stream resStream = Assembly.GetExecutingAssembly().GetManifestResourceStream(ResourcePayloadName);
+                if (resStream == null) return null;
+                using (resStream)
+                using (ZipArchive archive = new ZipArchive(resStream, ZipArchiveMode.Read))
+                {
+                    foreach (ZipArchiveEntry entry in archive.Entries)
+                    {
+                        string normalized = entry.FullName.Replace('\\\\', '/').TrimStart('/');
+                        if (string.Equals(normalized, expectedEntryName, StringComparison.OrdinalIgnoreCase))
+                        {
+                            using (Stream es = entry.Open())
+                            using (MemoryStream ms = new MemoryStream())
+                            {
+                                es.CopyTo(ms);
+                                return ms.ToArray();
+                            }
+                        }
+                    }
+                }
+            }
+            catch { }
+            return null;
+        }
+
+        private static BitmapImage LoadBitmapFromBytes(byte[] data)
+        {
+            if (data == null || data.Length == 0) return null;
+            try
+            {
+                using (MemoryStream ms = new MemoryStream(data))
+                {
+                    BitmapImage bmp = new BitmapImage();
+                    bmp.BeginInit();
+                    bmp.CacheOption = BitmapCacheOption.OnLoad;
+                    bmp.StreamSource = ms;
+                    bmp.EndInit();
+                    bmp.Freeze();
+                    return bmp;
+                }
+            }
+            catch { return null; }
+        }
+
+        private static void LoadEmbeddedMediaFromMemory()
+        {
+            Image bannerImg = _window.FindName("BannerImage") as Image;
+            if (bannerImg != null)
+            {
+                BitmapImage bmp = LoadBitmapFromBytes(ReadEntryFromEmbeddedZip("banner.jpg"));
+                if (bmp != null) bannerImg.Source = bmp;
+            }
+
+            byte[] qrBytes = ReadEntryFromEmbeddedZip("qrcode.jpg");
+            if (qrBytes != null)
+            {
+                BitmapImage qrBmp = LoadBitmapFromBytes(qrBytes);
+                if (qrBmp != null)
+                {
+                    Image qrImg = _window.FindName("QrImage") as Image;
+                    if (qrImg != null) qrImg.Source = qrBmp;
+                    Image qrFullImg = _window.FindName("QrFullscreenImage") as Image;
+                    if (qrFullImg != null) qrFullImg.Source = qrBmp;
+                }
+            }
+
+            if (FxSoundClick)
+            {
+                byte[] wavBytes = ReadEntryFromEmbeddedZip("audio/click.wav");
+                if (wavBytes != null && wavBytes.Length > 44)
+                {
+                    try
+                    {
+                        _clickSoundStream = new MemoryStream(wavBytes);
+                        _soundPlayer = new SoundPlayer(_clickSoundStream);
+                        _soundPlayer.Load();
+                    }
+                    catch { }
+                }
+            }
+        }
+
+        private static void PlayClickSound()
+        {
+            if (_soundPlayer != null)
+            {
+                try { _soundPlayer.Play(); } catch { }
+            }
+        }
+
+        private static void WireEventsAndEffects()
+        {
+            _window.MouseLeftButtonDown += delegate(object s, MouseButtonEventArgs e)
+            {
+                try
+                {
+                    if (e.LeftButton == MouseButtonState.Pressed)
+                        _window.DragMove();
+                }
+                catch { }
+            };
+
+            if (FxWindowTransitions)
+            {
+                Border mainBorder = _window.FindName("MainWindowBorder") as Border;
+                if (mainBorder != null)
+                {
+                    _window.Loaded += delegate(object s, RoutedEventArgs e)
+                    {
+                        try
+                        {
+                            mainBorder.Opacity = 0.0;
+                            TransformGroup wg = new TransformGroup();
+                            ScaleTransform ws = new ScaleTransform(0.975, 0.975);
+                            TranslateTransform wt = new TranslateTransform(0.0, 14.0);
+                            wg.Children.Add(ws);
+                            wg.Children.Add(wt);
+                            mainBorder.RenderTransform = wg;
+
+                            CubicEase ease = new CubicEase();
+                            ease.EasingMode = EasingMode.EaseOut;
+                            Duration dur = new Duration(TimeSpan.FromMilliseconds(300));
+
+                            DoubleAnimation fadeA = new DoubleAnimation(0.0, 1.0, dur);
+                            fadeA.EasingFunction = ease;
+                            DoubleAnimation slideA = new DoubleAnimation(14.0, 0.0, dur);
+                            slideA.EasingFunction = ease;
+                            DoubleAnimation scaleA = new DoubleAnimation(0.975, 1.0, dur);
+                            scaleA.EasingFunction = ease;
+
+                            mainBorder.BeginAnimation(UIElement.OpacityProperty, fadeA);
+                            wt.BeginAnimation(TranslateTransform.YProperty, slideA);
+                            ws.BeginAnimation(ScaleTransform.ScaleXProperty, scaleA);
+                            ws.BeginAnimation(ScaleTransform.ScaleYProperty, scaleA);
+                        }
+                        catch
+                        {
+                            mainBorder.Opacity = 1.0;
+                        }
+                    };
+                }
+            }
+
+            Button[] interactiveButtons = new Button[] { _installButton, _browseButton, _uninstallButton, _closeButton };
+            if (FxScaleBounce || FxPressedDepth)
+            {
+                for (int i = 0; i < interactiveButtons.Length; i++)
+                {
+                    Button btn = interactiveButtons[i];
+                    if (btn == null) continue;
+                    btn.RenderTransformOrigin = new Point(0.5, 0.5);
+                    TransformGroup tg = new TransformGroup();
+                    ScaleTransform st = new ScaleTransform(1.0, 1.0);
+                    TranslateTransform tt = new TranslateTransform(0.0, 0.0);
+                    tg.Children.Add(st);
+                    tg.Children.Add(tt);
+                    btn.RenderTransform = tg;
+
+                    if (FxScaleBounce)
+                    {
+                        btn.MouseEnter += delegate(object s, MouseEventArgs e)
+                        {
+                            try
+                            {
+                                CubicEase ease = new CubicEase();
+                                ease.EasingMode = EasingMode.EaseOut;
+                                Duration d = new Duration(TimeSpan.FromMilliseconds(150));
+                                DoubleAnimation sa = new DoubleAnimation(1.028, d);
+                                sa.EasingFunction = ease;
+                                DoubleAnimation ya = new DoubleAnimation(-1.5, d);
+                                ya.EasingFunction = ease;
+                                st.BeginAnimation(ScaleTransform.ScaleXProperty, sa);
+                                st.BeginAnimation(ScaleTransform.ScaleYProperty, sa);
+                                tt.BeginAnimation(TranslateTransform.YProperty, ya);
+                            }
+                            catch { }
+                        };
+                        btn.MouseLeave += delegate(object s, MouseEventArgs e)
+                        {
+                            try
+                            {
+                                CubicEase ease = new CubicEase();
+                                ease.EasingMode = EasingMode.EaseOut;
+                                Duration d = new Duration(TimeSpan.FromMilliseconds(150));
+                                DoubleAnimation sa = new DoubleAnimation(1.0, d);
+                                sa.EasingFunction = ease;
+                                DoubleAnimation ya = new DoubleAnimation(0.0, d);
+                                ya.EasingFunction = ease;
+                                st.BeginAnimation(ScaleTransform.ScaleXProperty, sa);
+                                st.BeginAnimation(ScaleTransform.ScaleYProperty, sa);
+                                tt.BeginAnimation(TranslateTransform.YProperty, ya);
+                            }
+                            catch { }
+                        };
+                    }
+
+                    if (FxPressedDepth)
+                    {
+                        btn.PreviewMouseDown += delegate(object s, MouseButtonEventArgs e)
+                        {
+                            try
+                            {
+                                Duration d = new Duration(TimeSpan.FromMilliseconds(60));
+                                st.BeginAnimation(ScaleTransform.ScaleXProperty, new DoubleAnimation(0.985, d));
+                                st.BeginAnimation(ScaleTransform.ScaleYProperty, new DoubleAnimation(0.985, d));
+                                tt.BeginAnimation(TranslateTransform.YProperty, new DoubleAnimation(1.5, d));
+                            }
+                            catch { }
+                        };
+                        btn.PreviewMouseUp += delegate(object s, MouseButtonEventArgs e)
+                        {
+                            try
+                            {
+                                Duration d = new Duration(TimeSpan.FromMilliseconds(100));
+                                double targetScale = (btn.IsMouseOver && FxScaleBounce) ? 1.028 : 1.0;
+                                double targetY = (btn.IsMouseOver && FxScaleBounce) ? -1.5 : 0.0;
+                                st.BeginAnimation(ScaleTransform.ScaleXProperty, new DoubleAnimation(targetScale, d));
+                                st.BeginAnimation(ScaleTransform.ScaleYProperty, new DoubleAnimation(targetScale, d));
+                                tt.BeginAnimation(TranslateTransform.YProperty, new DoubleAnimation(targetY, d));
+                            }
+                            catch { }
+                        };
+                    }
+                }
+            }
+
+            if (FxSoundClick)
+            {
+                Button[] soundButtons = new Button[]
+                {
+                    _installButton, _browseButton, _closeButton, _closeButtonTop, _uninstallButton,
+                    _window.FindName("CloseQrButton") as Button,
+                    _window.FindName("CloseChangelogButton") as Button,
+                    _window.FindName("ThankYouCloseBtn") as Button,
+                    _window.FindName("ThankYouSupportBtn") as Button
+                };
+                for (int i = 0; i < soundButtons.Length; i++)
+                {
+                    if (soundButtons[i] != null)
+                    {
+                        soundButtons[i].PreviewMouseDown += delegate(object s, MouseButtonEventArgs e) { PlayClickSound(); };
+                    }
+                }
+            }
+
+            if (FxNeonGlow && _installButton != null)
+            {
+                try
+                {
+                    DropShadowEffect glow = new DropShadowEffect();
+                    glow.Color = (Color)ColorConverter.ConvertFromString(AccentHex);
+                    glow.ShadowDepth = 0;
+                    glow.BlurRadius = 10;
+                    glow.Opacity = 0.45;
+                    _installButton.Effect = glow;
+
+                    SineEase sine = new SineEase();
+                    sine.EasingMode = EasingMode.EaseInOut;
+
+                    DoubleAnimation blurA = new DoubleAnimation(8.0, 22.0, new Duration(TimeSpan.FromMilliseconds(1600)));
+                    blurA.AutoReverse = true;
+                    blurA.RepeatBehavior = RepeatBehavior.Forever;
+                    blurA.EasingFunction = sine;
+
+                    DoubleAnimation opA = new DoubleAnimation(0.38, 0.88, new Duration(TimeSpan.FromMilliseconds(1600)));
+                    opA.AutoReverse = true;
+                    opA.RepeatBehavior = RepeatBehavior.Forever;
+                    opA.EasingFunction = sine;
+
+                    glow.BeginAnimation(DropShadowEffect.BlurRadiusProperty, blurA);
+                    glow.BeginAnimation(DropShadowEffect.OpacityProperty, opA);
+                }
+                catch { }
+            }
+
+            if (_closeButtonTop != null) _closeButtonTop.Click += delegate { if (!_isBusy) _window.Close(); };
+            if (_closeButton != null) _closeButton.Click += delegate { if (!_isBusy) _window.Close(); };
+
+            TextBlock webLink = _window.FindName("WebLink") as TextBlock;
+            if (webLink != null && !string.IsNullOrWhiteSpace(AppTranslationLink))
+            {
+                webLink.MouseLeftButtonDown += delegate { OpenUrlSafe(AppTranslationLink); };
+            }
+
+            TextBlock authorLink = _window.FindName("AuthorLink") as TextBlock;
+            if (authorLink != null && !string.IsNullOrWhiteSpace(AppAuthorLink))
+            {
+                authorLink.MouseLeftButtonDown += delegate { OpenUrlSafe(AppAuthorLink); };
+            }
+
+            TextBlock supportLink = _window.FindName("SupportLink") as TextBlock;
+            if (supportLink != null && _qrOverlay != null)
+            {
+                supportLink.MouseLeftButtonDown += delegate { ShowOverlay(_qrOverlay); };
+            }
+
+            Button closeQrBtn = _window.FindName("CloseQrButton") as Button;
+            if (closeQrBtn != null && _qrOverlay != null)
+            {
+                closeQrBtn.Click += delegate { HideOverlay(_qrOverlay); };
+            }
+
+            Image qrImage = _window.FindName("QrImage") as Image;
+            if (qrImage != null && _qrFullscreenOverlay != null)
+            {
+                qrImage.MouseLeftButtonUp += delegate { ShowOverlay(_qrFullscreenOverlay); };
+                _qrFullscreenOverlay.MouseLeftButtonUp += delegate { HideOverlay(_qrFullscreenOverlay); };
+            }
+
+            Button copyIbanBtn = _window.FindName("CopyIbanBtn") as Button;
+            TextBlock ibanCopiedText = _window.FindName("IbanCopiedText") as TextBlock;
+            if (copyIbanBtn != null && !string.IsNullOrWhiteSpace(IbanValue))
+            {
+                copyIbanBtn.Click += delegate
+                {
+                    try
+                    {
+                        Clipboard.SetText(IbanValue);
+                        if (ibanCopiedText != null)
+                        {
+                            ibanCopiedText.Visibility = Visibility.Visible;
+                            DispatcherTimer tmr = new DispatcherTimer();
+                            tmr.Interval = TimeSpan.FromMilliseconds(2000);
+                            tmr.Tick += delegate
+                            {
+                                ibanCopiedText.Visibility = Visibility.Collapsed;
+                                tmr.Stop();
+                            };
+                            tmr.Start();
+                        }
+                    }
+                    catch { }
+                };
+            }
+
+            TextBlock changelogLink = _window.FindName("ChangelogLink") as TextBlock;
+            if (changelogLink != null && _changelogOverlay != null)
+            {
+                changelogLink.MouseLeftButtonDown += delegate { ShowOverlay(_changelogOverlay); };
+            }
+
+            Button closeChangelogBtn = _window.FindName("CloseChangelogButton") as Button;
+            if (closeChangelogBtn != null && _changelogOverlay != null)
+            {
+                closeChangelogBtn.Click += delegate { HideOverlay(_changelogOverlay); };
+            }
+
+            Button tyCloseBtn = _window.FindName("ThankYouCloseBtn") as Button;
+            if (tyCloseBtn != null)
+            {
+                tyCloseBtn.Click += delegate { _window.Close(); };
+            }
+
+            Button tySupportBtn = _window.FindName("ThankYouSupportBtn") as Button;
+            if (tySupportBtn != null && _qrOverlay != null)
+            {
+                tySupportBtn.Click += delegate { ShowOverlay(_qrOverlay); };
+            }
+
+            if (_pathTextBox != null)
+            {
+                _pathTextBox.TextChanged += delegate { CheckExistingInstallation(); };
+            }
+
+            if (_browseButton != null)
+            {
+                _browseButton.Click += delegate
+                {
+                    using (WinForms.FolderBrowserDialog dlg = new WinForms.FolderBrowserDialog())
+                    {
+                        dlg.Description = MsgSelectFolder;
+                        if (_pathTextBox != null && Directory.Exists(_pathTextBox.Text))
+                            dlg.SelectedPath = _pathTextBox.Text;
+                        if (dlg.ShowDialog() == WinForms.DialogResult.OK && _pathTextBox != null)
+                        {
+                            _pathTextBox.Text = dlg.SelectedPath;
+                            CheckExistingInstallation();
+                        }
+                    }
+                };
+            }
+
+            if (_uninstallButton != null)
+            {
+                _uninstallButton.Click += delegate { StartUninstall(); };
+            }
+
+            if (_installButton != null)
+            {
+                _installButton.Click += delegate
+                {
+                    if (_isInstalledDone)
+                    {
+                        if (_thankYouOverlay != null)
+                            ShowOverlay(_thankYouOverlay);
+                        else
+                            _window.Close();
+                        return;
+                    }
+                    StartInstall();
+                };
+            }
+        }
+
+        private static void OpenUrlSafe(string url)
+        {
+            if (string.IsNullOrWhiteSpace(url)) return;
+            string trimmed = url.Trim();
+            if (!trimmed.StartsWith("http://", StringComparison.OrdinalIgnoreCase) &&
+                !trimmed.StartsWith("https://", StringComparison.OrdinalIgnoreCase))
+                return;
+            try
+            {
+                ProcessStartInfo psi = new ProcessStartInfo(trimmed);
+                psi.UseShellExecute = true;
+                Process.Start(psi);
+            }
+            catch { }
+        }
+
+        private static void ShowOverlay(UIElement ov)
+        {
+            if (ov == null) return;
+            try
+            {
+                if (_hideOverlayTimer != null && _hideOverlayElem == ov)
+                {
+                    _hideOverlayTimer.Stop();
+                    _hideOverlayElem = null;
+                }
+                if (FxWindowTransitions)
+                {
+                    ov.Opacity = 0.0;
+                    ov.Visibility = Visibility.Visible;
+                    ov.RenderTransformOrigin = new Point(0.5, 0.5);
+                    ScaleTransform st = new ScaleTransform(0.96, 0.96);
+                    ov.RenderTransform = st;
+                    CubicEase ease = new CubicEase();
+                    ease.EasingMode = EasingMode.EaseOut;
+                    Duration dur = new Duration(TimeSpan.FromMilliseconds(240));
+                    DoubleAnimation oa = new DoubleAnimation(0.0, 1.0, dur);
+                    oa.EasingFunction = ease;
+                    DoubleAnimation sa = new DoubleAnimation(0.96, 1.0, dur);
+                    sa.EasingFunction = ease;
+                    ov.BeginAnimation(UIElement.OpacityProperty, oa);
+                    st.BeginAnimation(ScaleTransform.ScaleXProperty, sa);
+                    st.BeginAnimation(ScaleTransform.ScaleYProperty, sa);
+                }
+                else
+                {
+                    ov.Opacity = 1.0;
+                    ov.Visibility = Visibility.Visible;
+                }
+            }
+            catch
+            {
+                ov.Opacity = 1.0;
+                ov.Visibility = Visibility.Visible;
+            }
+        }
+
+        private static void HideOverlay(UIElement ov)
+        {
+            if (ov == null) return;
+            try
+            {
+                if (FxWindowTransitions)
+                {
+                    _hideOverlayElem = ov;
+                    DoubleAnimation oa = new DoubleAnimation(0.0, new Duration(TimeSpan.FromMilliseconds(180)));
+                    ov.BeginAnimation(UIElement.OpacityProperty, oa);
+                    if (_hideOverlayTimer != null) _hideOverlayTimer.Stop();
+                    _hideOverlayTimer = new DispatcherTimer();
+                    _hideOverlayTimer.Interval = TimeSpan.FromMilliseconds(200);
+                    _hideOverlayTimer.Tick += delegate
+                    {
+                        if (_hideOverlayElem != null) _hideOverlayElem.Visibility = Visibility.Collapsed;
+                        if (_hideOverlayTimer != null) _hideOverlayTimer.Stop();
+                    };
+                    _hideOverlayTimer.Start();
+                }
+                else
+                {
+                    ov.Visibility = Visibility.Collapsed;
+                }
+            }
+            catch
+            {
+                ov.Visibility = Visibility.Collapsed;
+            }
+        }
+
+        private static void InvokeShakeAnimation(UIElement element)
+        {
+            if (!FxShakeError || element == null) return;
+            try
+            {
+                TranslateTransform tt = new TranslateTransform();
+                element.RenderTransform = tt;
+                DoubleAnimation anim = new DoubleAnimation(-8.0, 8.0, new Duration(TimeSpan.FromMilliseconds(40)));
+                anim.AutoReverse = true;
+                anim.RepeatBehavior = new RepeatBehavior(3);
+                tt.BeginAnimation(TranslateTransform.XProperty, anim);
+            }
+            catch { }
+        }
+
+        private static void InvokeParticleBurst()
+        {
+            if (!FxParticleBurst || _particleCanvas == null) return;
+            try
+            {
+                _particleCanvas.Children.Clear();
+                Random rnd = new Random();
+                SolidColorBrush accentBrush = new SolidColorBrush((Color)ColorConverter.ConvertFromString(AccentHex));
+                SolidColorBrush whiteBrush = new SolidColorBrush(Color.FromArgb(220, 255, 255, 255));
+
+                for (int i = 0; i < 30; i++)
+                {
+                    System.Windows.Shapes.Ellipse el = new System.Windows.Shapes.Ellipse();
+                    double size = rnd.Next(4, 9);
+                    el.Width = size;
+                    el.Height = size;
+                    el.Fill = (i % 2 == 0) ? accentBrush : whiteBrush;
+                    el.Opacity = 1.0;
+
+                    Canvas.SetLeft(el, 270.0);
+                    Canvas.SetTop(el, 400.0);
+
+                    TranslateTransform tt = new TranslateTransform();
+                    el.RenderTransform = tt;
+                    _particleCanvas.Children.Add(el);
+
+                    double angle = rnd.NextDouble() * Math.PI * 2.0;
+                    double speed = rnd.Next(60, 220);
+                    double dx = Math.Cos(angle) * speed;
+                    double dy = Math.Sin(angle) * speed - rnd.Next(40, 120);
+                    Duration dur = new Duration(TimeSpan.FromMilliseconds(rnd.Next(500, 900)));
+
+                    tt.BeginAnimation(TranslateTransform.XProperty, new DoubleAnimation(0.0, dx, dur));
+                    tt.BeginAnimation(TranslateTransform.YProperty, new DoubleAnimation(0.0, dy, dur));
+                    el.BeginAnimation(UIElement.OpacityProperty, new DoubleAnimation(1.0, 0.0, dur));
+                }
+            }
+            catch { }
+        }
+
+        private static string GetTargetInstallPath(string basePath)
+        {
+            if (string.IsNullOrWhiteSpace(basePath)) return "";
+            if (string.IsNullOrWhiteSpace(InstallRelativePath)) return basePath;
+            return Path.Combine(basePath, InstallRelativePath);
+        }
+
+        private static void CheckExistingInstallation()
+        {
+            if (_pathTextBox == null || _uninstallButton == null || _installButton == null) return;
+            string p = (_pathTextBox.Text ?? "").Trim();
+            if (!string.IsNullOrWhiteSpace(p) && Directory.Exists(p))
+            {
+                string logFile = Path.Combine(GetTargetInstallPath(p), "install.log");
+                if (File.Exists(logFile))
+                {
+                    _uninstallButton.Visibility = Visibility.Visible;
+                    if (!_isInstalledDone) _installButton.Content = MsgUpdate;
+                    return;
+                }
+            }
+            _uninstallButton.Visibility = Visibility.Collapsed;
+            if (!_isInstalledDone) _installButton.Content = MsgInstall;
+        }
+
+        private static void AutoDetectGamePath()
+        {
+            if (PlatformSearchConfigs.Length == 0 && string.IsNullOrWhiteSpace(SteamAppId)) return;
+            string found = "";
+            DriveInfo[] drives = DriveInfo.GetDrives();
+
+            for (int c = 0; c < PlatformSearchConfigs.Length; c++)
+            {
+                if (!string.IsNullOrWhiteSpace(found)) break;
+                PlatformConfig cfg = PlatformSearchConfigs[c];
+                string plat = cfg.Platform;
+                string subPath = cfg.SubPath;
+
+                if (plat == "steam")
+                {
+                    found = TryFindSteamByAppId(SteamAppId);
+                    if (string.IsNullOrWhiteSpace(found) && !string.IsNullOrWhiteSpace(subPath))
+                    {
+                        found = SearchSubPathOnDrives(drives, subPath, new string[]
+                        {
+                            "Program Files (x86)\\\\Steam\\\\steamapps\\\\common",
+                            "Program Files\\\\Steam\\\\steamapps\\\\common",
+                            "SteamLibrary\\\\steamapps\\\\common",
+                            "Steam\\\\steamapps\\\\common",
+                            "Games\\\\SteamLibrary\\\\steamapps\\\\common"
+                        });
+                    }
+                }
+                else if (plat == "xbox" && !string.IsNullOrWhiteSpace(subPath))
+                {
+                    found = SearchSubPathOnDrives(drives, subPath, new string[] { "XboxGames", "Games\\\\XboxGames" });
+                }
+                else if (plat == "ubisoft" && !string.IsNullOrWhiteSpace(subPath))
+                {
+                    found = SearchSubPathOnDrives(drives, subPath, new string[]
+                    {
+                        "Program Files (x86)\\\\Ubisoft\\\\Ubisoft Game Launcher\\\\games",
+                        "Program Files\\\\Ubisoft\\\\Ubisoft Game Launcher\\\\games",
+                        "Ubisoft\\\\Ubisoft Game Launcher\\\\games",
+                        "Ubisoft Game Launcher\\\\games"
+                    });
+                }
+                else if (plat == "epic" && !string.IsNullOrWhiteSpace(subPath))
+                {
+                    found = SearchSubPathOnDrives(drives, subPath, new string[]
+                    {
+                        "Program Files\\\\Epic Games",
+                        "Program Files (x86)\\\\Epic Games",
+                        "Epic Games",
+                        "Games\\\\Epic Games"
+                    });
+                }
+                else if (plat == "gog" && !string.IsNullOrWhiteSpace(subPath))
+                {
+                    found = SearchSubPathOnDrives(drives, subPath, new string[]
+                    {
+                        "Program Files (x86)\\\\GOG Galaxy\\\\Games",
+                        "GOG Games",
+                        "Games\\\\GOG Games"
+                    });
+                }
+                else if (plat == "ea" && !string.IsNullOrWhiteSpace(subPath))
+                {
+                    found = SearchSubPathOnDrives(drives, subPath, new string[]
+                    {
+                        "Program Files\\\\EA Games",
+                        "Program Files (x86)\\\\Origin Games",
+                        "EA Games"
+                    });
+                }
+            }
+
+            if (!string.IsNullOrWhiteSpace(found) && _pathTextBox != null)
+            {
+                _pathTextBox.Text = found;
+                CheckExistingInstallation();
+            }
+        }
+
+        private static string SearchSubPathOnDrives(DriveInfo[] drives, string subPath, string[] roots)
+        {
+            for (int d = 0; d < drives.Length; d++)
+            {
+                try
+                {
+                    if (!drives[d].IsReady) continue;
+                    string root = drives[d].RootDirectory.FullName;
+                    string direct = Path.Combine(root, subPath);
+                    if (Directory.Exists(direct)) return direct;
+                    for (int r = 0; r < roots.Length; r++)
+                    {
+                        string cand = Path.Combine(Path.Combine(root, roots[r]), subPath);
+                        if (Directory.Exists(cand)) return cand;
+                    }
+                }
+                catch { }
+            }
+            return "";
+        }
+
+        private static string TryFindSteamByAppId(string appId)
+        {
+            if (string.IsNullOrWhiteSpace(appId)) return "";
+            string[] regPaths = new string[]
+            {
+                "SOFTWARE\\\\Microsoft\\\\Windows\\\\CurrentVersion\\\\Uninstall\\\\Steam App " + appId,
+                "SOFTWARE\\\\WOW6432Node\\\\Microsoft\\\\Windows\\\\CurrentVersion\\\\Uninstall\\\\Steam App " + appId
+            };
+            RegistryKey[] hives = new RegistryKey[] { Registry.LocalMachine, Registry.CurrentUser };
+
+            for (int h = 0; h < hives.Length; h++)
+            {
+                for (int r = 0; r < regPaths.Length; r++)
+                {
+                    try
+                    {
+                        using (RegistryKey rk = hives[h].OpenSubKey(regPaths[r]))
+                        {
+                            if (rk != null)
+                            {
+                                object val = rk.GetValue("InstallLocation");
+                                if (val != null)
+                                {
+                                    string loc = val.ToString();
+                                    if (!string.IsNullOrWhiteSpace(loc) && Directory.Exists(loc))
+                                        return loc;
+                                }
+                            }
+                        }
+                    }
+                    catch { }
+                }
+            }
+
+            List<string> steamDirs = new List<string>();
+            try
+            {
+                using (RegistryKey sk = Registry.CurrentUser.OpenSubKey("Software\\\\Valve\\\\Steam"))
+                {
+                    if (sk != null && sk.GetValue("SteamPath") != null)
+                        steamDirs.Add(sk.GetValue("SteamPath").ToString().Replace('/', '\\\\'));
+                }
+            }
+            catch { }
+            steamDirs.Add("C:\\\\Program Files (x86)\\\\Steam");
+            steamDirs.Add("C:\\\\Program Files\\\\Steam");
+
+            for (int i = 0; i < steamDirs.Count; i++)
+            {
+                try
+                {
+                    string vdfPath = Path.Combine(steamDirs[i], "steamapps\\\\libraryfolders.vdf");
+                    if (!File.Exists(vdfPath)) continue;
+                    string content = File.ReadAllText(vdfPath);
+                    MatchCollection matches = Regex.Matches(content, @"""path""\\s+""([^""]+)""");
+                    List<string> libs = new List<string>();
+                    libs.Add(steamDirs[i]);
+                    foreach (Match m in matches)
+                    {
+                        libs.Add(m.Groups[1].Value.Replace("\\\\\\\\", "\\\\"));
+                    }
+
+                    for (int l = 0; l < libs.Count; l++)
+                    {
+                        string acfPath = Path.Combine(libs[l], "steamapps\\\\appmanifest_" + appId + ".acf");
+                        if (!File.Exists(acfPath)) continue;
+                        string acf = File.ReadAllText(acfPath);
+                        Match dirMatch = Regex.Match(acf, @"""installdir""\\s+""([^""]+)""");
+                        if (dirMatch.Success)
+                        {
+                            string gameDir = Path.Combine(libs[l], "steamapps\\\\common\\\\" + dirMatch.Groups[1].Value);
+                            if (Directory.Exists(gameDir)) return gameDir;
+                        }
+                    }
+                }
+                catch { }
+            }
+            return "";
+        }
+
+        private static bool IsPathValidForGame(string selectedPath)
+        {
+            if (AllValidationPaths.Length == 0) return true;
+            string normSel = selectedPath.TrimEnd('\\\\', '/');
+            for (int i = 0; i < AllValidationPaths.Length; i++)
+            {
+                string vp = AllValidationPaths[i];
+                if (string.IsNullOrWhiteSpace(vp)) continue;
+                if (normSel.EndsWith(vp, StringComparison.OrdinalIgnoreCase)) return true;
+                if (Directory.Exists(Path.Combine(normSel, vp)) || File.Exists(Path.Combine(normSel, vp))) return true;
+            }
+            return false;
+        }
+
+        private static bool CheckAndCloseRunningGame(string selectedPath)
+        {
+            List<Process> running = new List<Process>();
+            try
+            {
+                string checkRoot = selectedPath.TrimEnd('\\\\', '/');
+                if (string.Equals(Path.GetFileName(checkRoot), "Content", StringComparison.OrdinalIgnoreCase))
+                {
+                    string parent = Path.GetDirectoryName(checkRoot);
+                    if (!string.IsNullOrWhiteSpace(parent)) checkRoot = parent;
+                }
+
+                Process[] procs = Process.GetProcesses();
+                for (int i = 0; i < procs.Length; i++)
+                {
+                    try
+                    {
+                        string fileName = procs[i].MainModule.FileName;
+                        if (!string.IsNullOrWhiteSpace(fileName) &&
+                            fileName.StartsWith(checkRoot, StringComparison.OrdinalIgnoreCase))
+                        {
+                            running.Add(procs[i]);
+                        }
+                    }
+                    catch { }
+                }
+            }
+            catch { }
+
+            if (running.Count > 0)
+            {
+                List<string> names = new List<string>();
+                for (int i = 0; i < running.Count; i++)
+                {
+                    if (!names.Contains(running[i].ProcessName)) names.Add(running[i].ProcessName);
+                }
+                WinForms.DialogResult dr = WinForms.MessageBox.Show(
+                    string.Format(MsgRunningGame, string.Join(", ", names.ToArray())),
+                    MsgRunningGameTitle,
+                    WinForms.MessageBoxButtons.YesNo,
+                    WinForms.MessageBoxIcon.Warning
+                );
+                if (dr == WinForms.DialogResult.Yes)
+                {
+                    for (int i = 0; i < running.Count; i++)
+                    {
+                        try { running[i].Kill(); } catch { }
+                    }
+                    Thread.Sleep(1100);
+                    return true;
+                }
+                return false;
+            }
+            return true;
+        }
+
+        private static void SetBusyState(bool busy)
+        {
+            _isBusy = busy;
+            if (_installButton != null)
+            {
+                _installButton.Opacity = busy ? 0.5 : 1.0;
+                _installButton.IsHitTestVisible = !busy;
+            }
+            if (_uninstallButton != null)
+            {
+                _uninstallButton.Opacity = busy ? 0.5 : 1.0;
+                _uninstallButton.IsHitTestVisible = !busy;
+            }
+            if (_closeButton != null)
+            {
+                _closeButton.Opacity = busy ? 0.5 : 1.0;
+                _closeButton.IsHitTestVisible = !busy;
+            }
+            if (_browseButton != null)
+            {
+                _browseButton.Visibility = busy ? Visibility.Collapsed : Visibility.Visible;
+            }
+        }
+
+        private static string ExpandSpecialVars(string pathTemplate)
+        {
+            if (string.IsNullOrWhiteSpace(pathTemplate)) return "";
+            string res = pathTemplate;
+            res = res.Replace("%DOCUMENTS%", Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments));
+            res = res.Replace("%APPDATA%", Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData));
+            res = res.Replace("%LOCALAPPDATA%", Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData));
+            res = res.Replace("%USERPROFILE%", Environment.GetFolderPath(Environment.SpecialFolder.UserProfile));
+            return Environment.ExpandEnvironmentVariables(res);
+        }
+
+        private static void StartInstall()
+        {
+            if (_isBusy || _pathTextBox == null) return;
+            string selectedPath = (_pathTextBox.Text ?? "").Trim();
+            if (string.IsNullOrWhiteSpace(selectedPath) || !Directory.Exists(selectedPath))
+            {
+                InvokeShakeAnimation(_installButton);
+                WinForms.MessageBox.Show(MsgNoPath, MsgInvalidPathTitle, WinForms.MessageBoxButtons.OK, WinForms.MessageBoxIcon.Warning);
+                return;
+            }
+
+            if (!IsPathValidForGame(selectedPath))
+            {
+                InvokeShakeAnimation(_installButton);
+                WinForms.DialogResult cont = WinForms.MessageBox.Show(
+                    "Zvolená zložka nezodpovedá očakávanej ceste (" + ValidationPathPrimary + ").\\n\\nChcete napriek tomu pokračovať v inštalácii?",
+                    MsgInvalidPathTitle,
+                    WinForms.MessageBoxButtons.YesNo,
+                    WinForms.MessageBoxIcon.Warning
+                );
+                if (cont != WinForms.DialogResult.Yes) return;
+            }
+
+            if (!CheckAndCloseRunningGame(selectedPath)) return;
+
+            SetBusyState(true);
+            if (_verifiedIcon != null) _verifiedIcon.Visibility = Visibility.Collapsed;
+            if (_installProgress != null) _installProgress.IsIndeterminate = true;
+            if (_statusText != null) _statusText.Text = MsgInstalling;
+            if (_progressPercent != null) _progressPercent.Text = "0%";
+
+            string targetInstallPath = GetTargetInstallPath(selectedPath);
+
+            ThreadPool.QueueUserWorkItem(delegate
+            {
+                try
+                {
+                    if (!Directory.Exists(targetInstallPath))
+                        Directory.CreateDirectory(targetInstallPath);
+
+                    string backupDir = Path.Combine(targetInstallPath, "Backup_Preklad");
+                    string logPath = Path.Combine(targetInstallPath, "install.log");
+                    List<string> logLines = new List<string>();
+                    logLines.Add("--- Install started " + DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss") + " ---");
+
+                    Stream resStream = Assembly.GetExecutingAssembly().GetManifestResourceStream(ResourcePayloadName);
+                    if (resStream == null)
+                        throw new InvalidOperationException("Chýba vnútorný archív súborov (AegisPayload.zip).");
+
+                    using (resStream)
+                    using (ZipArchive archive = new ZipArchive(resStream, ZipArchiveMode.Read))
+                    {
+                        List<ZipArchiveEntry> payloadEntries = new List<ZipArchiveEntry>();
+                        List<ZipArchiveEntry> postToolEntries = new List<ZipArchiveEntry>();
+                        string postPrefix = (UsePostTool && !string.IsNullOrWhiteSpace(PostToolFolder))
+                            ? PostToolFolder.Replace('\\\\', '/').Trim('/') + "/"
+                            : "";
+
+                        foreach (ZipArchiveEntry entry in archive.Entries)
+                        {
+                            if (string.IsNullOrEmpty(entry.Name)) continue;
+                            string norm = entry.FullName.Replace('\\\\', '/').TrimStart('/');
+                            if (string.Equals(norm, "banner.jpg", StringComparison.OrdinalIgnoreCase)) continue;
+                            if (string.Equals(norm, "qrcode.jpg", StringComparison.OrdinalIgnoreCase)) continue;
+                            if (norm.StartsWith("audio/", StringComparison.OrdinalIgnoreCase)) continue;
+                            if (!string.IsNullOrEmpty(postPrefix) && norm.StartsWith(postPrefix, StringComparison.OrdinalIgnoreCase))
+                            {
+                                postToolEntries.Add(entry);
+                                continue;
+                            }
+                            payloadEntries.Add(entry);
+                        }
+
+                        int total = payloadEntries.Count;
+                        _window.Dispatcher.BeginInvoke(new Action(delegate
+                        {
+                            if (_installProgress != null)
+                            {
+                                _installProgress.IsIndeterminate = false;
+                                _installProgress.Maximum = total > 0 ? total : 100;
+                                _installProgress.Value = 0;
+                            }
+                        }));
+
+                        for (int i = 0; i < total; i++)
+                        {
+                            ZipArchiveEntry entry = payloadEntries[i];
+                            string relWinPath = entry.FullName.Replace('/', '\\\\').TrimStart('\\\\');
+                            string destFile = Path.Combine(targetInstallPath, relWinPath);
+                            string destDir = Path.GetDirectoryName(destFile);
+                            if (!string.IsNullOrEmpty(destDir) && !Directory.Exists(destDir))
+                                Directory.CreateDirectory(destDir);
+
+                            if (File.Exists(destFile))
+                            {
+                                string backupFile = Path.Combine(backupDir, relWinPath);
+                                string bDir = Path.GetDirectoryName(backupFile);
+                                if (!string.IsNullOrEmpty(bDir) && !Directory.Exists(bDir))
+                                    Directory.CreateDirectory(bDir);
+                                if (!File.Exists(backupFile))
+                                    File.Copy(destFile, backupFile, false);
+                                logLines.Add("BACKUP:" + relWinPath);
+                            }
+                            else
+                            {
+                                logLines.Add("NEW:" + relWinPath);
+                            }
+
+                            using (Stream src = entry.Open())
+                            using (FileStream dst = new FileStream(destFile, FileMode.Create, FileAccess.Write, FileShare.None))
+                            {
+                                src.CopyTo(dst);
+                            }
+
+                            if (UseExtraFile && !string.IsNullOrWhiteSpace(ExtraFileName) && !string.IsNullOrWhiteSpace(ExtraFileDest) &&
+                                string.Equals(entry.Name, ExtraFileName, StringComparison.OrdinalIgnoreCase))
+                            {
+                                try
+                                {
+                                    string extraRoot = ExpandSpecialVars(ExtraFileDest);
+                                    if (!string.IsNullOrWhiteSpace(extraRoot))
+                                    {
+                                        if (!Directory.Exists(extraRoot)) Directory.CreateDirectory(extraRoot);
+                                        File.Copy(destFile, Path.Combine(extraRoot, entry.Name), true);
+                                    }
+                                }
+                                catch { }
+                            }
+
+                            int current = i + 1;
+                            int pct = total > 0 ? (int)Math.Floor((current * 100.0) / total) : 100;
+                            _window.Dispatcher.BeginInvoke(new Action(delegate
+                            {
+                                if (_installProgress != null) _installProgress.Value = current;
+                                if (_progressPercent != null) _progressPercent.Text = pct.ToString() + "%";
+                            }));
+                        }
+
+                        if (UsePostTool && postToolEntries.Count > 0 && !string.IsNullOrWhiteSpace(PostToolScript))
+                        {
+                            bool runTool = true;
+                            if (PromptPostTool)
+                            {
+                                WinForms.DialogResult pr = WinForms.MessageBox.Show(
+                                    string.Format(MsgPostToolPrompt, PostToolScript),
+                                    "Text Tool",
+                                    WinForms.MessageBoxButtons.YesNo,
+                                    WinForms.MessageBoxIcon.Question
+                                );
+                                runTool = (pr == WinForms.DialogResult.Yes);
+                            }
+                            if (runTool)
+                            {
+                                string toolOutRoot = Path.Combine(targetInstallPath, PostToolFolder);
+                                for (int k = 0; k < postToolEntries.Count; k++)
+                                {
+                                    ZipArchiveEntry te = postToolEntries[k];
+                                    string rel = te.FullName.Replace('/', '\\\\').TrimStart('\\\\');
+                                    string outFile = Path.Combine(targetInstallPath, rel);
+                                    string outDir = Path.GetDirectoryName(outFile);
+                                    if (!string.IsNullOrEmpty(outDir) && !Directory.Exists(outDir))
+                                        Directory.CreateDirectory(outDir);
+                                    using (Stream s = te.Open())
+                                    using (FileStream fs = new FileStream(outFile, FileMode.Create, FileAccess.Write))
+                                    {
+                                        s.CopyTo(fs);
+                                    }
+                                }
+
+                                string scriptFull = Path.Combine(toolOutRoot, PostToolScript);
+                                if (File.Exists(scriptFull))
+                                {
+                                    ProcessStartInfo psi = new ProcessStartInfo();
+                                    psi.WorkingDirectory = toolOutRoot;
+                                    psi.UseShellExecute = true;
+                                    if (scriptFull.EndsWith(".py", StringComparison.OrdinalIgnoreCase))
+                                    {
+                                        psi.FileName = "python";
+                                        psi.Arguments = "\\"" + scriptFull + "\\"";
+                                    }
+                                    else
+                                    {
+                                        psi.FileName = scriptFull;
+                                    }
+                                    try
+                                    {
+                                        Process p = Process.Start(psi);
+                                        if (p != null) p.WaitForExit();
+                                    }
+                                    catch { }
+                                }
+                            }
+                        }
+
+                        if (UseNoobTool && !string.IsNullOrWhiteSpace(NoobToolExecutable))
+                        {
+                            string noobFull = Path.Combine(targetInstallPath, NoobToolExecutable);
+                            if (File.Exists(noobFull))
+                            {
+                                string noobDir = Path.GetDirectoryName(noobFull);
+                                ProcessStartInfo npsi = new ProcessStartInfo();
+                                npsi.WorkingDirectory = !string.IsNullOrEmpty(noobDir) ? noobDir : targetInstallPath;
+                                npsi.UseShellExecute = true;
+                                if (noobFull.EndsWith(".py", StringComparison.OrdinalIgnoreCase))
+                                {
+                                    npsi.FileName = "python";
+                                    npsi.Arguments = "\\"" + noobFull + "\\"";
+                                }
+                                else
+                                {
+                                    npsi.FileName = noobFull;
+                                }
+                                try
+                                {
+                                    Process np = Process.Start(npsi);
+                                    if (np != null) np.WaitForExit();
+                                }
+                                catch { }
+                            }
+                        }
+                    }
+
+                    File.WriteAllLines(logPath, logLines.ToArray(), Encoding.UTF8);
+
+                    _window.Dispatcher.BeginInvoke(new Action(delegate
+                    {
+                        SetBusyState(false);
+                        _isInstalledDone = true;
+                        if (_installProgress != null)
+                        {
+                            _installProgress.IsIndeterminate = false;
+                            _installProgress.Value = _installProgress.Maximum;
+                        }
+                        if (_statusText != null) _statusText.Text = MsgInstalled;
+                        if (_progressPercent != null) _progressPercent.Text = "100%";
+                        if (_verifiedIcon != null) _verifiedIcon.Visibility = Visibility.Visible;
+                        if (_installButton != null) _installButton.Content = MsgDone;
+                        if (_closeButton != null)
+                        {
+                            _closeButton.Opacity = 0.5;
+                            _closeButton.IsHitTestVisible = false;
+                        }
+                        CheckExistingInstallation();
+                        InvokeParticleBurst();
+                    }));
+                }
+                catch (UnauthorizedAccessException)
+                {
+                    _window.Dispatcher.BeginInvoke(new Action(delegate
+                    {
+                        SetBusyState(false);
+                        if (_installProgress != null) { _installProgress.IsIndeterminate = false; _installProgress.Value = 0; }
+                        if (_statusText != null) _statusText.Text = MsgReady;
+                        if (_progressPercent != null) _progressPercent.Text = "0%";
+                        WinForms.MessageBox.Show(MsgAdminNeeded, MsgInvalidPathTitle, WinForms.MessageBoxButtons.OK, WinForms.MessageBoxIcon.Warning);
+                    }));
+                }
+                catch (Exception ex)
+                {
+                    _window.Dispatcher.BeginInvoke(new Action(delegate
+                    {
+                        SetBusyState(false);
+                        if (_installProgress != null) { _installProgress.IsIndeterminate = false; _installProgress.Value = 0; }
+                        if (_statusText != null) _statusText.Text = MsgReady;
+                        if (_progressPercent != null) _progressPercent.Text = "0%";
+                        WinForms.MessageBox.Show("Chyba inštalácie:\\n" + ex.Message, MsgInvalidPathTitle, WinForms.MessageBoxButtons.OK, WinForms.MessageBoxIcon.Error);
+                    }));
+                }
+            });
+        }
+
+        private static void StartUninstall()
+        {
+            if (_isBusy || _pathTextBox == null) return;
+            string selectedPath = (_pathTextBox.Text ?? "").Trim();
+            if (string.IsNullOrWhiteSpace(selectedPath) || !Directory.Exists(selectedPath)) return;
+
+            WinForms.DialogResult dr = WinForms.MessageBox.Show(
+                MsgConfirmUninstall,
+                MsgInvalidPathTitle,
+                WinForms.MessageBoxButtons.YesNo,
+                WinForms.MessageBoxIcon.Question
+            );
+            if (dr != WinForms.DialogResult.Yes) return;
+
+            SetBusyState(true);
+            if (_statusText != null) _statusText.Text = MsgUninstalling;
+            if (_installProgress != null) _installProgress.IsIndeterminate = true;
+
+            string targetInstallPath = GetTargetInstallPath(selectedPath);
+
+            ThreadPool.QueueUserWorkItem(delegate
+            {
+                try
+                {
+                    string logPath = Path.Combine(targetInstallPath, "install.log");
+                    string backupDir = Path.Combine(targetInstallPath, "Backup_Preklad");
+                    if (File.Exists(logPath))
+                    {
+                        string[] lines = File.ReadAllLines(logPath, Encoding.UTF8);
+                        int total = lines.Length > 0 ? lines.Length : 1;
+                        _window.Dispatcher.BeginInvoke(new Action(delegate
+                        {
+                            if (_installProgress != null)
+                            {
+                                _installProgress.IsIndeterminate = false;
+                                _installProgress.Maximum = total;
+                                _installProgress.Value = 0;
+                            }
+                        }));
+
+                        for (int i = 0; i < lines.Length; i++)
+                        {
+                            string line = lines[i];
+                            if (line.StartsWith("NEW:"))
+                            {
+                                string f = Path.Combine(targetInstallPath, line.Substring(4));
+                                if (File.Exists(f)) File.Delete(f);
+                            }
+                            else if (line.StartsWith("BACKUP:"))
+                            {
+                                string rel = line.Substring(7);
+                                string b = Path.Combine(backupDir, rel);
+                                string d = Path.Combine(targetInstallPath, rel);
+                                if (File.Exists(b))
+                                {
+                                    File.Copy(b, d, true);
+                                    File.Delete(b);
+                                }
+                            }
+                            int step = i + 1;
+                            int pct = (int)Math.Floor((step * 100.0) / total);
+                            _window.Dispatcher.BeginInvoke(new Action(delegate
+                            {
+                                if (_installProgress != null) _installProgress.Value = step;
+                                if (_progressPercent != null) _progressPercent.Text = pct.ToString() + "%";
+                            }));
+                        }
+
+                        File.Delete(logPath);
+                        if (Directory.Exists(backupDir))
+                        {
+                            try { Directory.Delete(backupDir, true); } catch { }
+                        }
+                    }
+
+                    _window.Dispatcher.BeginInvoke(new Action(delegate
+                    {
+                        SetBusyState(false);
+                        _isInstalledDone = false;
+                        if (_installProgress != null) { _installProgress.IsIndeterminate = false; _installProgress.Value = 0; }
+                        if (_statusText != null) _statusText.Text = MsgUninstalled;
+                        if (_progressPercent != null) _progressPercent.Text = "0%";
+                        if (_verifiedIcon != null) _verifiedIcon.Visibility = Visibility.Collapsed;
+                        CheckExistingInstallation();
+                    }));
+                }
+                catch (Exception ex)
+                {
+                    _window.Dispatcher.BeginInvoke(new Action(delegate
+                    {
+                        SetBusyState(false);
+                        if (_installProgress != null) { _installProgress.IsIndeterminate = false; _installProgress.Value = 0; }
+                        WinForms.MessageBox.Show("Chyba odinštalácie:\\n" + ex.Message, MsgInvalidPathTitle, WinForms.MessageBoxButtons.OK, WinForms.MessageBoxIcon.Error);
+                    }));
+                }
+            });
+        }
+    }
+}
+`;
+}
