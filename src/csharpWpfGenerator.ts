@@ -517,28 +517,32 @@ export function generateNativeCSharpWpfCode(opts: NativeCSharpOptions): string {
             <Setter Property="Template">
                 <Setter.Value>
                     <ControlTemplate TargetType="Button">
-                        <Border Name="border" Background="{TemplateBinding Background}" BorderBrush="{TemplateBinding BorderBrush}" BorderThickness="{TemplateBinding BorderThickness}" CornerRadius="5" ClipToBounds="True">
+                        <Border Name="border" Background="{TemplateBinding Background}" BorderBrush="{TemplateBinding BorderBrush}" BorderThickness="{TemplateBinding BorderThickness}" CornerRadius="6" ClipToBounds="True">
                             <Grid>
-                                ${activeEffects.glassmorphismBlur ? `<Border Height="14" VerticalAlignment="Top" IsHitTestVisible="False">
+                                <Border Height="${activeEffects.glassmorphismBlur ? '15' : '10'}" VerticalAlignment="Top" IsHitTestVisible="False">
                                     <Border.Background>
                                         <LinearGradientBrush StartPoint="0,0" EndPoint="0,1">
-                                            <GradientStop Color="#2BFFFFFF" Offset="0.0"/>
+                                            <GradientStop Color="${activeEffects.glassmorphismBlur ? '#33FFFFFF' : '#1AFFFFFF'}" Offset="0.0"/>
                                             <GradientStop Color="#00FFFFFF" Offset="1.0"/>
                                         </LinearGradientBrush>
                                     </Border.Background>
-                                </Border>` : ''}
-                                ${activeEffects.hoverGlowShimmer ? `<Rectangle x:Name="BtnSheen" Width="72" HorizontalAlignment="Left" IsHitTestVisible="False" Opacity="0" RenderTransformOrigin="0.5,0.5">
+                                </Border>
+                                <Border x:Name="BtnBottomBevel" Height="2" VerticalAlignment="Bottom" Background="#3A000000" IsHitTestVisible="False"/>
+                                <Border x:Name="BtnHoverGlow" Background="#FFFFFFFF" Opacity="0" IsHitTestVisible="False"/>
+                                <Border x:Name="BtnHoverRim" CornerRadius="6" BorderBrush="#88FFFFFF" BorderThickness="1" Opacity="0.18" IsHitTestVisible="False"/>
+                                <Border x:Name="BtnPressedLayer" Background="#FF000000" Opacity="0" IsHitTestVisible="False"/>
+                                ${activeEffects.hoverGlowShimmer ? `<Rectangle x:Name="BtnSheen" Width="76" HorizontalAlignment="Left" IsHitTestVisible="False" Opacity="0" RenderTransformOrigin="0.5,0.5">
                                     <Rectangle.Fill>
                                         <LinearGradientBrush StartPoint="0,0" EndPoint="1,0">
                                             <GradientStop Color="#00FFFFFF" Offset="0.0"/>
-                                            <GradientStop Color="#72FFFFFF" Offset="0.5"/>
+                                            <GradientStop Color="#78FFFFFF" Offset="0.5"/>
                                             <GradientStop Color="#00FFFFFF" Offset="1.0"/>
                                         </LinearGradientBrush>
                                     </Rectangle.Fill>
                                     <Rectangle.RenderTransform>
                                         <TransformGroup>
                                             <SkewTransform AngleX="-22"/>
-                                            <TranslateTransform x:Name="BtnSheenTx" X="-90"/>
+                                            <TranslateTransform x:Name="BtnSheenTx" X="-95"/>
                                         </TransformGroup>
                                     </Rectangle.RenderTransform>
                                 </Rectangle>` : ''}
@@ -547,25 +551,65 @@ export function generateNativeCSharpWpfCode(opts: NativeCSharpOptions): string {
                         </Border>
                         <ControlTemplate.Triggers>
                             <Trigger Property="IsMouseOver" Value="True">
-                                <Setter TargetName="border" Property="Opacity" Value="0.94"/>
-                                ${activeEffects.hoverGlowShimmer ? `<Trigger.EnterActions>
+                                <Trigger.EnterActions>
                                     <BeginStoryboard>
                                         <Storyboard>
-                                            <DoubleAnimation Storyboard.TargetName="BtnSheenTx" Storyboard.TargetProperty="X" From="-90" To="220" Duration="0:0:0.55">
+                                            <DoubleAnimation Storyboard.TargetName="BtnHoverGlow" Storyboard.TargetProperty="Opacity" To="0.13" Duration="0:0:0.17">
                                                 <DoubleAnimation.EasingFunction>
                                                     <CubicEase EasingMode="EaseOut"/>
                                                 </DoubleAnimation.EasingFunction>
                                             </DoubleAnimation>
-                                            <DoubleAnimation Storyboard.TargetName="BtnSheen" Storyboard.TargetProperty="Opacity" From="0.95" To="0.0" Duration="0:0:0.55"/>
+                                            <DoubleAnimation Storyboard.TargetName="BtnHoverRim" Storyboard.TargetProperty="Opacity" To="0.58" Duration="0:0:0.17">
+                                                <DoubleAnimation.EasingFunction>
+                                                    <CubicEase EasingMode="EaseOut"/>
+                                                </DoubleAnimation.EasingFunction>
+                                            </DoubleAnimation>${activeEffects.hoverGlowShimmer ? `
+                                            <DoubleAnimation Storyboard.TargetName="BtnSheenTx" Storyboard.TargetProperty="X" From="-95" To="230" Duration="0:0:0.56">
+                                                <DoubleAnimation.EasingFunction>
+                                                    <CubicEase EasingMode="EaseOut"/>
+                                                </DoubleAnimation.EasingFunction>
+                                            </DoubleAnimation>
+                                            <DoubleAnimation Storyboard.TargetName="BtnSheen" Storyboard.TargetProperty="Opacity" From="0.95" To="0.0" Duration="0:0:0.56"/>` : ''}
                                         </Storyboard>
                                     </BeginStoryboard>
-                                </Trigger.EnterActions>` : ''}
+                                </Trigger.EnterActions>
+                                <Trigger.ExitActions>
+                                    <BeginStoryboard>
+                                        <Storyboard>
+                                            <DoubleAnimation Storyboard.TargetName="BtnHoverGlow" Storyboard.TargetProperty="Opacity" To="0.0" Duration="0:0:0.20">
+                                                <DoubleAnimation.EasingFunction>
+                                                    <CubicEase EasingMode="EaseOut"/>
+                                                </DoubleAnimation.EasingFunction>
+                                            </DoubleAnimation>
+                                            <DoubleAnimation Storyboard.TargetName="BtnHoverRim" Storyboard.TargetProperty="Opacity" To="0.18" Duration="0:0:0.20">
+                                                <DoubleAnimation.EasingFunction>
+                                                    <CubicEase EasingMode="EaseOut"/>
+                                                </DoubleAnimation.EasingFunction>
+                                            </DoubleAnimation>
+                                        </Storyboard>
+                                    </BeginStoryboard>
+                                </Trigger.ExitActions>
                             </Trigger>
                             <Trigger Property="IsPressed" Value="True">
-                                <Setter TargetName="border" Property="Opacity" Value="0.72"/>
+                                <Trigger.EnterActions>
+                                    <BeginStoryboard>
+                                        <Storyboard>
+                                            <DoubleAnimation Storyboard.TargetName="BtnPressedLayer" Storyboard.TargetProperty="Opacity" To="0.18" Duration="0:0:0.06"/>
+                                            <DoubleAnimation Storyboard.TargetName="BtnBottomBevel" Storyboard.TargetProperty="Opacity" To="0.15" Duration="0:0:0.06"/>
+                                        </Storyboard>
+                                    </BeginStoryboard>
+                                </Trigger.EnterActions>
+                                <Trigger.ExitActions>
+                                    <BeginStoryboard>
+                                        <Storyboard>
+                                            <DoubleAnimation Storyboard.TargetName="BtnPressedLayer" Storyboard.TargetProperty="Opacity" To="0.0" Duration="0:0:0.12"/>
+                                            <DoubleAnimation Storyboard.TargetName="BtnBottomBevel" Storyboard.TargetProperty="Opacity" To="1.0" Duration="0:0:0.12"/>
+                                        </Storyboard>
+                                    </BeginStoryboard>
+                                </Trigger.ExitActions>
                             </Trigger>
                             <Trigger Property="IsEnabled" Value="False">
-                                <Setter TargetName="border" Property="Opacity" Value="0.4"/>
+                                <Setter TargetName="border" Property="Opacity" Value="0.42"/>
                             </Trigger>
                         </ControlTemplate.Triggers>
                     </ControlTemplate>
@@ -639,7 +683,7 @@ export function generateNativeCSharpWpfCode(opts: NativeCSharpOptions): string {
             </Setter>
         </Style>
     </Window.Resources>
-    <Border Name="MainWindowBorder" CornerRadius="12" Background="${eColorBg}" RenderTransformOrigin="0.5,0.5">
+    <Border Name="MainWindowBorder" CornerRadius="12" Background="${eColorBg}" BorderBrush="#26FFFFFF" BorderThickness="1" RenderTransformOrigin="0.5,0.5">
         <Border.Clip>
             <RectangleGeometry RadiusX="12" RadiusY="12" Rect="0,0,540,460"/>
         </Border.Clip>
@@ -663,7 +707,7 @@ export function generateNativeCSharpWpfCode(opts: NativeCSharpOptions): string {
 
             <Button Name="CloseButtonTop" Content="✕" HorizontalAlignment="Right" VerticalAlignment="Top" Margin="10" Width="30" Height="30" Background="${bgHover}" Foreground="${eColorButton}" BorderThickness="0" FontSize="14" Cursor="Hand" Grid.Row="0"/>
 
-            <StackPanel Grid.Row="1" Margin="30,20,30,20" Background="Transparent">
+            <StackPanel Name="MainContentPanel" Grid.Row="1" Margin="30,20,30,20" Background="Transparent" RenderTransformOrigin="0.5,0.5">
                 <Grid Margin="0,0,0,20">
                     <Grid.ColumnDefinitions>
                         <ColumnDefinition Width="*"/>
@@ -728,7 +772,10 @@ export function generateNativeCSharpWpfCode(opts: NativeCSharpOptions): string {
             </StackPanel>
 
             <Grid Name="QrOverlay" Visibility="Collapsed" Background="#CC000000" Grid.Row="0" Grid.RowSpan="2" Panel.ZIndex="100">
-                <Border Background="${eColorSurface}" BorderBrush="${eColorAccent}" BorderThickness="1" CornerRadius="8" Margin="40" Padding="20" HorizontalAlignment="Center" VerticalAlignment="Center">
+                <Border Name="QrCardBorder" Background="${eColorSurface}" BorderBrush="${eColorAccent}" BorderThickness="1" CornerRadius="10" Margin="40" Padding="20" HorizontalAlignment="Center" VerticalAlignment="Center" RenderTransformOrigin="0.5,0.5">
+                    <Border.Effect>
+                        <DropShadowEffect Color="#FF000000" Direction="270" ShadowDepth="12" BlurRadius="32" Opacity="0.68"/>
+                    </Border.Effect>
                     <StackPanel>
                         <TextBlock Text="${escapeXml(t.thankYouSupportTitle || t.scriptSupportTitle || 'Podpora prekladu')}" FontSize="16" FontWeight="Bold" Foreground="${eColorTitle}" Margin="0,0,0,5" HorizontalAlignment="Center"/>
                         <TextBlock Text="${escapeXml(t.thankYouSupportDesc || '')}" FontSize="10" Foreground="${eColorSecondary}" Margin="0,0,0,15" HorizontalAlignment="Center" TextWrapping="Wrap" MaxWidth="250"/>
@@ -757,11 +804,14 @@ export function generateNativeCSharpWpfCode(opts: NativeCSharpOptions): string {
             </Grid>
 
             ${opts.hasQrCode ? `<Grid Name="QrFullscreenOverlay" Visibility="Collapsed" Background="#F2000000" Grid.Row="0" Grid.RowSpan="2" Cursor="Hand" Panel.ZIndex="110">
-                <Image Name="QrFullscreenImage" Stretch="Uniform" Margin="40"/>
+                <Image Name="QrFullscreenImage" Stretch="Uniform" Margin="40" RenderTransformOrigin="0.5,0.5"/>
             </Grid>` : ''}
 
             <Grid Name="ChangelogOverlay" Visibility="Collapsed" Background="#CC000000" Grid.Row="0" Grid.RowSpan="2" Panel.ZIndex="100">
-                <Border Background="${eColorSurface}" BorderBrush="${eColorAccent}" BorderThickness="1" CornerRadius="8" Margin="40" Padding="20" MaxWidth="440" MaxHeight="300" HorizontalAlignment="Center" VerticalAlignment="Center">
+                <Border Name="ChangelogCardBorder" Background="${eColorSurface}" BorderBrush="${eColorAccent}" BorderThickness="1" CornerRadius="10" Margin="40" Padding="20" MaxWidth="440" MaxHeight="300" HorizontalAlignment="Center" VerticalAlignment="Center" RenderTransformOrigin="0.5,0.5">
+                    <Border.Effect>
+                        <DropShadowEffect Color="#FF000000" Direction="270" ShadowDepth="12" BlurRadius="32" Opacity="0.68"/>
+                    </Border.Effect>
                     <Grid>
                         <Grid.RowDefinitions>
                             <RowDefinition Height="Auto"/>
@@ -778,7 +828,7 @@ export function generateNativeCSharpWpfCode(opts: NativeCSharpOptions): string {
             </Grid>
 
             ${opts.enableThankYouModule ? `<Grid Name="ThankYouOverlay" Visibility="Collapsed" Background="${opts.fullWindowBackground ? bgSemiTrans : bgSolid}" Grid.Row="0" Grid.RowSpan="2" Panel.ZIndex="50">
-                <StackPanel Margin="30,40,30,30">
+                <StackPanel Name="ThankYouContent" Margin="30,40,30,30" RenderTransformOrigin="0.5,0.5">
                     <TextBlock Text="${eName}" FontSize="24" FontWeight="Bold" Foreground="${eColorTitle}" Margin="0,0,0,20"/>
                     <ScrollViewer VerticalScrollBarVisibility="Auto" Height="260" Margin="0,0,0,20">
                         <TextBlock Text="${eThankYouText}" Foreground="${eColorSecondary}" FontSize="14" TextWrapping="Wrap"/>
@@ -881,6 +931,7 @@ ${csPlatformEntries}
         private static readonly string IbanValue = "${escapeCSharpString(opts.iban || '')}";
 
         private static readonly bool FxWindowTransitions = ${activeEffects.windowTransitions ? 'true' : 'false'};
+        private static readonly bool FxGlassBlur = ${activeEffects.glassmorphismBlur ? 'true' : 'false'};
         private static readonly bool FxSoundClick = ${activeEffects.soundClickFeedback ? 'true' : 'false'};
         private static readonly bool FxScaleBounce = ${activeEffects.scaleBounceOnHover ? 'true' : 'false'};
         private static readonly bool FxPressedDepth = ${activeEffects.pressedDepthOffset ? 'true' : 'false'};
@@ -906,27 +957,39 @@ ${csPlatformEntries}
         private static readonly string MsgPostToolPrompt = "${escapeCSharpString(isCz ? 'Překlad byl nakopírován. Chcete nyní spustit pomocný nástroj ({0})?' : 'Preklad bol nakopírovaný. Chcete teraz spustiť pomocný nástroj ({0})?')}";
 
         private static Window _window;
+        private static Border _mainWindowBorder;
+        private static FrameworkElement _mainContentPanel;
         private static TextBox _pathTextBox;
         private static Button _browseButton;
         private static Button _installButton;
         private static Button _uninstallButton;
         private static Button _closeButton;
         private static Button _closeButtonTop;
+        private static Button _closeQrButton;
+        private static Button _closeChangelogButton;
+        private static Button _thankYouCloseBtn;
+        private static Button _thankYouSupportBtn;
+        private static Button _copyIbanBtn;
         private static TextBlock _statusText;
         private static TextBlock _verifiedIcon;
         private static TextBlock _progressPercent;
         private static ProgressBar _installProgress;
         private static Canvas _particleCanvas;
         private static UIElement _qrOverlay;
+        private static FrameworkElement _qrCardBorder;
         private static UIElement _qrFullscreenOverlay;
+        private static FrameworkElement _qrFullscreenImage;
         private static UIElement _changelogOverlay;
+        private static FrameworkElement _changelogCardBorder;
         private static UIElement _thankYouOverlay;
-        private static DispatcherTimer _hideOverlayTimer;
-        private static UIElement _hideOverlayElem;
+        private static FrameworkElement _thankYouContent;
+        private static readonly Dictionary<UIElement, DispatcherTimer> _overlayHideTimers = new Dictionary<UIElement, DispatcherTimer>();
+        private static readonly List<UIElement> _activeOverlays = new List<UIElement>();
         private static MemoryStream _clickSoundStream;
         private static SoundPlayer _soundPlayer;
         private static bool _isInstalledDone = false;
         private static bool _isBusy = false;
+        private static bool _isClosing = false;
 
         private static readonly string WindowXaml = @"${escapeCSharpVerbatim(xamlMarkup)}";
 
@@ -956,21 +1019,32 @@ ${csPlatformEntries}
 
         private static void BindUiControls()
         {
+            _mainWindowBorder = _window.FindName("MainWindowBorder") as Border;
+            _mainContentPanel = _window.FindName("MainContentPanel") as FrameworkElement;
             _pathTextBox = _window.FindName("PathTextBox") as TextBox;
             _browseButton = _window.FindName("BrowseButton") as Button;
             _installButton = _window.FindName("InstallButton") as Button;
             _uninstallButton = _window.FindName("UninstallButton") as Button;
             _closeButton = _window.FindName("CloseButton") as Button;
             _closeButtonTop = _window.FindName("CloseButtonTop") as Button;
+            _closeQrButton = _window.FindName("CloseQrButton") as Button;
+            _closeChangelogButton = _window.FindName("CloseChangelogButton") as Button;
+            _thankYouCloseBtn = _window.FindName("ThankYouCloseBtn") as Button;
+            _thankYouSupportBtn = _window.FindName("ThankYouSupportBtn") as Button;
+            _copyIbanBtn = _window.FindName("CopyIbanBtn") as Button;
             _statusText = _window.FindName("StatusText") as TextBlock;
             _verifiedIcon = _window.FindName("VerifiedIcon") as TextBlock;
             _progressPercent = _window.FindName("ProgressPercent") as TextBlock;
             _installProgress = _window.FindName("InstallProgress") as ProgressBar;
             _particleCanvas = _window.FindName("ParticleCanvas") as Canvas;
             _qrOverlay = _window.FindName("QrOverlay") as UIElement;
+            _qrCardBorder = _window.FindName("QrCardBorder") as FrameworkElement;
             _qrFullscreenOverlay = _window.FindName("QrFullscreenOverlay") as UIElement;
+            _qrFullscreenImage = _window.FindName("QrFullscreenImage") as FrameworkElement;
             _changelogOverlay = _window.FindName("ChangelogOverlay") as UIElement;
+            _changelogCardBorder = _window.FindName("ChangelogCardBorder") as FrameworkElement;
             _thankYouOverlay = _window.FindName("ThankYouOverlay") as UIElement;
+            _thankYouContent = _window.FindName("ThankYouContent") as FrameworkElement;
         }
 
         private static byte[] ReadEntryFromEmbeddedZip(string expectedEntryName)
@@ -1066,6 +1140,179 @@ ${csPlatformEntries}
             }
         }
 
+        private static void EnsureTransformGroup(UIElement el, out ScaleTransform st, out TranslateTransform tt)
+        {
+            st = null;
+            tt = null;
+            if (el == null) return;
+            el.RenderTransformOrigin = new Point(0.5, 0.5);
+            TransformGroup existing = el.RenderTransform as TransformGroup;
+            if (existing != null && existing.Children.Count >= 2)
+            {
+                st = existing.Children[0] as ScaleTransform;
+                tt = existing.Children[1] as TranslateTransform;
+                if (st != null && tt != null) return;
+            }
+            TransformGroup tg = new TransformGroup();
+            st = new ScaleTransform(1.0, 1.0);
+            tt = new TranslateTransform(0.0, 0.0);
+            tg.Children.Add(st);
+            tg.Children.Add(tt);
+            el.RenderTransform = tg;
+        }
+
+        private static void ApplyButtonShadowElevation(
+            Button btn,
+            Color shadowColor,
+            double restDepth,
+            double restBlur,
+            double restOpacity,
+            double hoverDepth,
+            double hoverBlur,
+            double hoverOpacity,
+            bool enableBreathingPulse)
+        {
+            if (btn == null) return;
+            try
+            {
+                DropShadowEffect shadow = new DropShadowEffect();
+                shadow.Color = shadowColor;
+                shadow.Direction = 270;
+                shadow.ShadowDepth = restDepth;
+                shadow.BlurRadius = restBlur;
+                shadow.Opacity = restOpacity;
+                shadow.RenderingBias = RenderingBias.Performance;
+                btn.Effect = shadow;
+
+                Action startBreathing = delegate
+                {
+                    if (!enableBreathingPulse) return;
+                    try
+                    {
+                        SineEase sine = new SineEase();
+                        sine.EasingMode = EasingMode.EaseInOut;
+
+                        DoubleAnimation blurPulse = new DoubleAnimation(restBlur, restBlur + 12.0, new Duration(TimeSpan.FromMilliseconds(1650)));
+                        blurPulse.AutoReverse = true;
+                        blurPulse.RepeatBehavior = RepeatBehavior.Forever;
+                        blurPulse.EasingFunction = sine;
+
+                        DoubleAnimation opPulse = new DoubleAnimation(restOpacity, Math.Min(0.92, restOpacity + 0.42), new Duration(TimeSpan.FromMilliseconds(1650)));
+                        opPulse.AutoReverse = true;
+                        opPulse.RepeatBehavior = RepeatBehavior.Forever;
+                        opPulse.EasingFunction = sine;
+
+                        CubicEase easeOut = new CubicEase();
+                        easeOut.EasingMode = EasingMode.EaseOut;
+                        DoubleAnimation depthBack = new DoubleAnimation(restDepth, new Duration(TimeSpan.FromMilliseconds(200)));
+                        depthBack.EasingFunction = easeOut;
+
+                        shadow.BeginAnimation(DropShadowEffect.ShadowDepthProperty, depthBack);
+                        shadow.BeginAnimation(DropShadowEffect.BlurRadiusProperty, blurPulse);
+                        shadow.BeginAnimation(DropShadowEffect.OpacityProperty, opPulse);
+                    }
+                    catch { }
+                };
+
+                if (enableBreathingPulse)
+                {
+                    startBreathing();
+                }
+
+                btn.MouseEnter += delegate(object s, MouseEventArgs e)
+                {
+                    try
+                    {
+                        CubicEase ease = new CubicEase();
+                        ease.EasingMode = EasingMode.EaseOut;
+                        Duration d = new Duration(TimeSpan.FromMilliseconds(175));
+
+                        DoubleAnimation da = new DoubleAnimation(hoverDepth, d);
+                        da.EasingFunction = ease;
+                        DoubleAnimation ba = new DoubleAnimation(hoverBlur, d);
+                        ba.EasingFunction = ease;
+                        DoubleAnimation oa = new DoubleAnimation(hoverOpacity, d);
+                        oa.EasingFunction = ease;
+
+                        shadow.BeginAnimation(DropShadowEffect.ShadowDepthProperty, da);
+                        shadow.BeginAnimation(DropShadowEffect.BlurRadiusProperty, ba);
+                        shadow.BeginAnimation(DropShadowEffect.OpacityProperty, oa);
+                    }
+                    catch { }
+                };
+
+                btn.MouseLeave += delegate(object s, MouseEventArgs e)
+                {
+                    try
+                    {
+                        if (enableBreathingPulse)
+                        {
+                            startBreathing();
+                            return;
+                        }
+                        CubicEase ease = new CubicEase();
+                        ease.EasingMode = EasingMode.EaseOut;
+                        Duration d = new Duration(TimeSpan.FromMilliseconds(210));
+
+                        DoubleAnimation da = new DoubleAnimation(restDepth, d);
+                        da.EasingFunction = ease;
+                        DoubleAnimation ba = new DoubleAnimation(restBlur, d);
+                        ba.EasingFunction = ease;
+                        DoubleAnimation oa = new DoubleAnimation(restOpacity, d);
+                        oa.EasingFunction = ease;
+
+                        shadow.BeginAnimation(DropShadowEffect.ShadowDepthProperty, da);
+                        shadow.BeginAnimation(DropShadowEffect.BlurRadiusProperty, ba);
+                        shadow.BeginAnimation(DropShadowEffect.OpacityProperty, oa);
+                    }
+                    catch { }
+                };
+
+                btn.PreviewMouseDown += delegate(object s, MouseButtonEventArgs e)
+                {
+                    try
+                    {
+                        Duration d = new Duration(TimeSpan.FromMilliseconds(65));
+                        shadow.BeginAnimation(DropShadowEffect.ShadowDepthProperty, new DoubleAnimation(1.0, d));
+                        shadow.BeginAnimation(DropShadowEffect.BlurRadiusProperty, new DoubleAnimation(Math.Max(4.0, restBlur * 0.5), d));
+                        shadow.BeginAnimation(DropShadowEffect.OpacityProperty, new DoubleAnimation(Math.Max(0.24, restOpacity * 0.72), d));
+                    }
+                    catch { }
+                };
+
+                btn.PreviewMouseUp += delegate(object s, MouseButtonEventArgs e)
+                {
+                    try
+                    {
+                        if (!btn.IsMouseOver && enableBreathingPulse)
+                        {
+                            startBreathing();
+                            return;
+                        }
+                        CubicEase ease = new CubicEase();
+                        ease.EasingMode = EasingMode.EaseOut;
+                        Duration d = new Duration(TimeSpan.FromMilliseconds(130));
+                        double td = btn.IsMouseOver ? hoverDepth : restDepth;
+                        double tb = btn.IsMouseOver ? hoverBlur : restBlur;
+                        double to = btn.IsMouseOver ? hoverOpacity : restOpacity;
+
+                        DoubleAnimation da = new DoubleAnimation(td, d);
+                        da.EasingFunction = ease;
+                        DoubleAnimation ba = new DoubleAnimation(tb, d);
+                        ba.EasingFunction = ease;
+                        DoubleAnimation oa = new DoubleAnimation(to, d);
+                        oa.EasingFunction = ease;
+
+                        shadow.BeginAnimation(DropShadowEffect.ShadowDepthProperty, da);
+                        shadow.BeginAnimation(DropShadowEffect.BlurRadiusProperty, ba);
+                        shadow.BeginAnimation(DropShadowEffect.OpacityProperty, oa);
+                    }
+                    catch { }
+                };
+            }
+            catch { }
+        }
+
         private static void WireEventsAndEffects()
         {
             _window.MouseLeftButtonDown += delegate(object s, MouseButtonEventArgs e)
@@ -1078,61 +1325,91 @@ ${csPlatformEntries}
                 catch { }
             };
 
+            _window.PreviewKeyDown += delegate(object s, KeyEventArgs e)
+            {
+                if (e.Key == Key.Escape && _activeOverlays.Count > 0)
+                {
+                    UIElement top = _activeOverlays[_activeOverlays.Count - 1];
+                    HideOverlay(top);
+                    e.Handled = true;
+                }
+            };
+
             if (FxWindowTransitions)
             {
-                Border mainBorder = _window.FindName("MainWindowBorder") as Border;
-                if (mainBorder != null)
+                if (_mainWindowBorder != null)
                 {
                     _window.Loaded += delegate(object s, RoutedEventArgs e)
                     {
                         try
                         {
-                            mainBorder.Opacity = 0.0;
-                            TransformGroup wg = new TransformGroup();
-                            ScaleTransform ws = new ScaleTransform(0.975, 0.975);
-                            TranslateTransform wt = new TranslateTransform(0.0, 14.0);
-                            wg.Children.Add(ws);
-                            wg.Children.Add(wt);
-                            mainBorder.RenderTransform = wg;
+                            _mainWindowBorder.Opacity = 0.0;
+                            ScaleTransform ws;
+                            TranslateTransform wt;
+                            EnsureTransformGroup(_mainWindowBorder, out ws, out wt);
+                            ws.ScaleX = 0.968;
+                            ws.ScaleY = 0.968;
+                            wt.Y = 16.0;
 
-                            CubicEase ease = new CubicEase();
+                            QuarticEase ease = new QuarticEase();
                             ease.EasingMode = EasingMode.EaseOut;
-                            Duration dur = new Duration(TimeSpan.FromMilliseconds(300));
+                            Duration dur = new Duration(TimeSpan.FromMilliseconds(340));
 
                             DoubleAnimation fadeA = new DoubleAnimation(0.0, 1.0, dur);
                             fadeA.EasingFunction = ease;
-                            DoubleAnimation slideA = new DoubleAnimation(14.0, 0.0, dur);
+                            DoubleAnimation slideA = new DoubleAnimation(16.0, 0.0, dur);
                             slideA.EasingFunction = ease;
-                            DoubleAnimation scaleA = new DoubleAnimation(0.975, 1.0, dur);
+                            DoubleAnimation scaleA = new DoubleAnimation(0.968, 1.0, dur);
                             scaleA.EasingFunction = ease;
 
-                            mainBorder.BeginAnimation(UIElement.OpacityProperty, fadeA);
+                            _mainWindowBorder.BeginAnimation(UIElement.OpacityProperty, fadeA);
                             wt.BeginAnimation(TranslateTransform.YProperty, slideA);
                             ws.BeginAnimation(ScaleTransform.ScaleXProperty, scaleA);
                             ws.BeginAnimation(ScaleTransform.ScaleYProperty, scaleA);
+
+                            if (_mainContentPanel != null)
+                            {
+                                ScaleTransform cs;
+                                TranslateTransform ct;
+                                EnsureTransformGroup(_mainContentPanel, out cs, out ct);
+                                _mainContentPanel.Opacity = 0.0;
+                                ct.Y = 12.0;
+
+                                Duration contentDur = new Duration(TimeSpan.FromMilliseconds(320));
+                                DoubleAnimation cFade = new DoubleAnimation(0.0, 1.0, contentDur);
+                                cFade.BeginTime = TimeSpan.FromMilliseconds(75);
+                                cFade.EasingFunction = ease;
+                                DoubleAnimation cSlide = new DoubleAnimation(12.0, 0.0, contentDur);
+                                cSlide.BeginTime = TimeSpan.FromMilliseconds(75);
+                                cSlide.EasingFunction = ease;
+
+                                _mainContentPanel.BeginAnimation(UIElement.OpacityProperty, cFade);
+                                ct.BeginAnimation(TranslateTransform.YProperty, cSlide);
+                            }
                         }
                         catch
                         {
-                            mainBorder.Opacity = 1.0;
+                            _mainWindowBorder.Opacity = 1.0;
+                            if (_mainContentPanel != null) _mainContentPanel.Opacity = 1.0;
                         }
                     };
                 }
             }
 
-            Button[] interactiveButtons = new Button[] { _installButton, _browseButton, _uninstallButton, _closeButton };
+            Button[] interactiveButtons = new Button[]
+            {
+                _installButton, _browseButton, _uninstallButton, _closeButton,
+                _closeQrButton, _closeChangelogButton, _thankYouCloseBtn, _thankYouSupportBtn
+            };
             if (FxScaleBounce || FxPressedDepth)
             {
                 for (int i = 0; i < interactiveButtons.Length; i++)
                 {
                     Button btn = interactiveButtons[i];
                     if (btn == null) continue;
-                    btn.RenderTransformOrigin = new Point(0.5, 0.5);
-                    TransformGroup tg = new TransformGroup();
-                    ScaleTransform st = new ScaleTransform(1.0, 1.0);
-                    TranslateTransform tt = new TranslateTransform(0.0, 0.0);
-                    tg.Children.Add(st);
-                    tg.Children.Add(tt);
-                    btn.RenderTransform = tg;
+                    ScaleTransform st;
+                    TranslateTransform tt;
+                    EnsureTransformGroup(btn, out st, out tt);
 
                     if (FxScaleBounce)
                     {
@@ -1142,10 +1419,10 @@ ${csPlatformEntries}
                             {
                                 CubicEase ease = new CubicEase();
                                 ease.EasingMode = EasingMode.EaseOut;
-                                Duration d = new Duration(TimeSpan.FromMilliseconds(150));
+                                Duration d = new Duration(TimeSpan.FromMilliseconds(160));
                                 DoubleAnimation sa = new DoubleAnimation(1.028, d);
                                 sa.EasingFunction = ease;
-                                DoubleAnimation ya = new DoubleAnimation(-1.5, d);
+                                DoubleAnimation ya = new DoubleAnimation(-1.8, d);
                                 ya.EasingFunction = ease;
                                 st.BeginAnimation(ScaleTransform.ScaleXProperty, sa);
                                 st.BeginAnimation(ScaleTransform.ScaleYProperty, sa);
@@ -1159,7 +1436,7 @@ ${csPlatformEntries}
                             {
                                 CubicEase ease = new CubicEase();
                                 ease.EasingMode = EasingMode.EaseOut;
-                                Duration d = new Duration(TimeSpan.FromMilliseconds(150));
+                                Duration d = new Duration(TimeSpan.FromMilliseconds(170));
                                 DoubleAnimation sa = new DoubleAnimation(1.0, d);
                                 sa.EasingFunction = ease;
                                 DoubleAnimation ya = new DoubleAnimation(0.0, d);
@@ -1179,8 +1456,8 @@ ${csPlatformEntries}
                             try
                             {
                                 Duration d = new Duration(TimeSpan.FromMilliseconds(60));
-                                st.BeginAnimation(ScaleTransform.ScaleXProperty, new DoubleAnimation(0.985, d));
-                                st.BeginAnimation(ScaleTransform.ScaleYProperty, new DoubleAnimation(0.985, d));
+                                st.BeginAnimation(ScaleTransform.ScaleXProperty, new DoubleAnimation(0.982, d));
+                                st.BeginAnimation(ScaleTransform.ScaleYProperty, new DoubleAnimation(0.982, d));
                                 tt.BeginAnimation(TranslateTransform.YProperty, new DoubleAnimation(1.5, d));
                             }
                             catch { }
@@ -1189,12 +1466,18 @@ ${csPlatformEntries}
                         {
                             try
                             {
-                                Duration d = new Duration(TimeSpan.FromMilliseconds(100));
+                                CubicEase ease = new CubicEase();
+                                ease.EasingMode = EasingMode.EaseOut;
+                                Duration d = new Duration(TimeSpan.FromMilliseconds(115));
                                 double targetScale = (btn.IsMouseOver && FxScaleBounce) ? 1.028 : 1.0;
-                                double targetY = (btn.IsMouseOver && FxScaleBounce) ? -1.5 : 0.0;
-                                st.BeginAnimation(ScaleTransform.ScaleXProperty, new DoubleAnimation(targetScale, d));
-                                st.BeginAnimation(ScaleTransform.ScaleYProperty, new DoubleAnimation(targetScale, d));
-                                tt.BeginAnimation(TranslateTransform.YProperty, new DoubleAnimation(targetY, d));
+                                double targetY = (btn.IsMouseOver && FxScaleBounce) ? -1.8 : 0.0;
+                                DoubleAnimation sa = new DoubleAnimation(targetScale, d);
+                                sa.EasingFunction = ease;
+                                DoubleAnimation ya = new DoubleAnimation(targetY, d);
+                                ya.EasingFunction = ease;
+                                st.BeginAnimation(ScaleTransform.ScaleXProperty, sa);
+                                st.BeginAnimation(ScaleTransform.ScaleYProperty, sa);
+                                tt.BeginAnimation(TranslateTransform.YProperty, ya);
                             }
                             catch { }
                         };
@@ -1202,15 +1485,29 @@ ${csPlatformEntries}
                 }
             }
 
+            // Layered animated DropShadowEffect elevation across all button tiers
+            Color accentColor = Colors.DodgerBlue;
+            try { accentColor = (Color)ColorConverter.ConvertFromString(AccentHex); } catch { }
+            Color ambientDark = Color.FromRgb(0, 0, 0);
+            Color crimsonGlow = Color.FromRgb(190, 38, 38);
+
+            ApplyButtonShadowElevation(_installButton, accentColor, 2.5, 11.0, 0.48, 5.5, 26.0, 0.94, FxNeonGlow);
+            ApplyButtonShadowElevation(_closeQrButton, accentColor, 2.5, 11.0, 0.44, 5.0, 20.0, 0.78, false);
+            ApplyButtonShadowElevation(_closeChangelogButton, accentColor, 2.5, 11.0, 0.44, 5.0, 20.0, 0.78, false);
+            ApplyButtonShadowElevation(_thankYouSupportBtn, accentColor, 3.0, 12.0, 0.48, 5.5, 22.0, 0.84, FxNeonGlow);
+            ApplyButtonShadowElevation(_uninstallButton, crimsonGlow, 2.0, 10.0, 0.40, 5.0, 18.0, 0.72, false);
+            ApplyButtonShadowElevation(_browseButton, ambientDark, 2.0, 8.0, 0.36, 4.5, 15.0, 0.62, false);
+            ApplyButtonShadowElevation(_closeButton, ambientDark, 2.0, 8.0, 0.36, 4.5, 15.0, 0.62, false);
+            ApplyButtonShadowElevation(_thankYouCloseBtn, ambientDark, 2.0, 9.0, 0.38, 5.0, 16.0, 0.65, false);
+            ApplyButtonShadowElevation(_closeButtonTop, ambientDark, 1.5, 6.0, 0.30, 3.5, 12.0, 0.56, false);
+            ApplyButtonShadowElevation(_copyIbanBtn, ambientDark, 1.5, 6.0, 0.28, 3.0, 11.0, 0.50, false);
+
             if (FxSoundClick)
             {
                 Button[] soundButtons = new Button[]
                 {
                     _installButton, _browseButton, _closeButton, _closeButtonTop, _uninstallButton,
-                    _window.FindName("CloseQrButton") as Button,
-                    _window.FindName("CloseChangelogButton") as Button,
-                    _window.FindName("ThankYouCloseBtn") as Button,
-                    _window.FindName("ThankYouSupportBtn") as Button
+                    _closeQrButton, _closeChangelogButton, _thankYouCloseBtn, _thankYouSupportBtn, _copyIbanBtn
                 };
                 for (int i = 0; i < soundButtons.Length; i++)
                 {
@@ -1221,38 +1518,8 @@ ${csPlatformEntries}
                 }
             }
 
-            if (FxNeonGlow && _installButton != null)
-            {
-                try
-                {
-                    DropShadowEffect glow = new DropShadowEffect();
-                    glow.Color = (Color)ColorConverter.ConvertFromString(AccentHex);
-                    glow.ShadowDepth = 0;
-                    glow.BlurRadius = 10;
-                    glow.Opacity = 0.45;
-                    _installButton.Effect = glow;
-
-                    SineEase sine = new SineEase();
-                    sine.EasingMode = EasingMode.EaseInOut;
-
-                    DoubleAnimation blurA = new DoubleAnimation(8.0, 22.0, new Duration(TimeSpan.FromMilliseconds(1600)));
-                    blurA.AutoReverse = true;
-                    blurA.RepeatBehavior = RepeatBehavior.Forever;
-                    blurA.EasingFunction = sine;
-
-                    DoubleAnimation opA = new DoubleAnimation(0.38, 0.88, new Duration(TimeSpan.FromMilliseconds(1600)));
-                    opA.AutoReverse = true;
-                    opA.RepeatBehavior = RepeatBehavior.Forever;
-                    opA.EasingFunction = sine;
-
-                    glow.BeginAnimation(DropShadowEffect.BlurRadiusProperty, blurA);
-                    glow.BeginAnimation(DropShadowEffect.OpacityProperty, opA);
-                }
-                catch { }
-            }
-
-            if (_closeButtonTop != null) _closeButtonTop.Click += delegate { if (!_isBusy) _window.Close(); };
-            if (_closeButton != null) _closeButton.Click += delegate { if (!_isBusy) _window.Close(); };
+            if (_closeButtonTop != null) _closeButtonTop.Click += delegate { if (!_isBusy) CloseWindowSmoothly(); };
+            if (_closeButton != null) _closeButton.Click += delegate { if (!_isBusy) CloseWindowSmoothly(); };
 
             TextBlock webLink = _window.FindName("WebLink") as TextBlock;
             if (webLink != null && !string.IsNullOrWhiteSpace(AppTranslationLink))
@@ -1272,10 +1539,21 @@ ${csPlatformEntries}
                 supportLink.MouseLeftButtonDown += delegate { ShowOverlay(_qrOverlay); };
             }
 
-            Button closeQrBtn = _window.FindName("CloseQrButton") as Button;
-            if (closeQrBtn != null && _qrOverlay != null)
+            if (_closeQrButton != null && _qrOverlay != null)
             {
-                closeQrBtn.Click += delegate { HideOverlay(_qrOverlay); };
+                _closeQrButton.Click += delegate { HideOverlay(_qrOverlay); };
+            }
+
+            if (_qrOverlay != null)
+            {
+                _qrOverlay.MouseLeftButtonDown += delegate(object s, MouseButtonEventArgs e)
+                {
+                    if (e.OriginalSource == _qrOverlay)
+                    {
+                        e.Handled = true;
+                        HideOverlay(_qrOverlay);
+                    }
+                };
             }
 
             Image qrImage = _window.FindName("QrImage") as Image;
@@ -1285,11 +1563,10 @@ ${csPlatformEntries}
                 _qrFullscreenOverlay.MouseLeftButtonUp += delegate { HideOverlay(_qrFullscreenOverlay); };
             }
 
-            Button copyIbanBtn = _window.FindName("CopyIbanBtn") as Button;
             TextBlock ibanCopiedText = _window.FindName("IbanCopiedText") as TextBlock;
-            if (copyIbanBtn != null && !string.IsNullOrWhiteSpace(IbanValue))
+            if (_copyIbanBtn != null && !string.IsNullOrWhiteSpace(IbanValue))
             {
-                copyIbanBtn.Click += delegate
+                _copyIbanBtn.Click += delegate
                 {
                     try
                     {
@@ -1317,22 +1594,31 @@ ${csPlatformEntries}
                 changelogLink.MouseLeftButtonDown += delegate { ShowOverlay(_changelogOverlay); };
             }
 
-            Button closeChangelogBtn = _window.FindName("CloseChangelogButton") as Button;
-            if (closeChangelogBtn != null && _changelogOverlay != null)
+            if (_closeChangelogButton != null && _changelogOverlay != null)
             {
-                closeChangelogBtn.Click += delegate { HideOverlay(_changelogOverlay); };
+                _closeChangelogButton.Click += delegate { HideOverlay(_changelogOverlay); };
             }
 
-            Button tyCloseBtn = _window.FindName("ThankYouCloseBtn") as Button;
-            if (tyCloseBtn != null)
+            if (_changelogOverlay != null)
             {
-                tyCloseBtn.Click += delegate { _window.Close(); };
+                _changelogOverlay.MouseLeftButtonDown += delegate(object s, MouseButtonEventArgs e)
+                {
+                    if (e.OriginalSource == _changelogOverlay)
+                    {
+                        e.Handled = true;
+                        HideOverlay(_changelogOverlay);
+                    }
+                };
             }
 
-            Button tySupportBtn = _window.FindName("ThankYouSupportBtn") as Button;
-            if (tySupportBtn != null && _qrOverlay != null)
+            if (_thankYouCloseBtn != null)
             {
-                tySupportBtn.Click += delegate { ShowOverlay(_qrOverlay); };
+                _thankYouCloseBtn.Click += delegate { CloseWindowSmoothly(); };
+            }
+
+            if (_thankYouSupportBtn != null && _qrOverlay != null)
+            {
+                _thankYouSupportBtn.Click += delegate { ShowOverlay(_qrOverlay); };
             }
 
             if (_pathTextBox != null)
@@ -1372,11 +1658,57 @@ ${csPlatformEntries}
                         if (_thankYouOverlay != null)
                             ShowOverlay(_thankYouOverlay);
                         else
-                            _window.Close();
+                            CloseWindowSmoothly();
                         return;
                     }
                     StartInstall();
                 };
+            }
+        }
+
+        private static void CloseWindowSmoothly()
+        {
+            if (_isClosing || _window == null) return;
+            _isClosing = true;
+            if (!FxWindowTransitions || _mainWindowBorder == null)
+            {
+                _window.Close();
+                return;
+            }
+            try
+            {
+                ScaleTransform ws;
+                TranslateTransform wt;
+                EnsureTransformGroup(_mainWindowBorder, out ws, out wt);
+
+                CubicEase easeIn = new CubicEase();
+                easeIn.EasingMode = EasingMode.EaseIn;
+                Duration dur = new Duration(TimeSpan.FromMilliseconds(185));
+
+                DoubleAnimation fadeOut = new DoubleAnimation(0.0, dur);
+                fadeOut.EasingFunction = easeIn;
+                DoubleAnimation scaleOut = new DoubleAnimation(0.965, dur);
+                scaleOut.EasingFunction = easeIn;
+                DoubleAnimation slideOut = new DoubleAnimation(10.0, dur);
+                slideOut.EasingFunction = easeIn;
+
+                _mainWindowBorder.BeginAnimation(UIElement.OpacityProperty, fadeOut);
+                ws.BeginAnimation(ScaleTransform.ScaleXProperty, scaleOut);
+                ws.BeginAnimation(ScaleTransform.ScaleYProperty, scaleOut);
+                wt.BeginAnimation(TranslateTransform.YProperty, slideOut);
+
+                DispatcherTimer closeTmr = new DispatcherTimer();
+                closeTmr.Interval = TimeSpan.FromMilliseconds(195);
+                closeTmr.Tick += delegate
+                {
+                    closeTmr.Stop();
+                    try { _window.Close(); } catch { }
+                };
+                closeTmr.Start();
+            }
+            catch
+            {
+                _window.Close();
             }
         }
 
@@ -1396,38 +1728,228 @@ ${csPlatformEntries}
             catch { }
         }
 
+        private static FrameworkElement GetOverlayInnerContent(UIElement ov)
+        {
+            if (ov == _qrOverlay) return _qrCardBorder;
+            if (ov == _changelogOverlay) return _changelogCardBorder;
+            if (ov == _thankYouOverlay) return _thankYouContent;
+            if (ov == _qrFullscreenOverlay) return _qrFullscreenImage;
+            return null;
+        }
+
+        private static string GetOverlayTransitionMode(UIElement ov)
+        {
+            if (ov == _thankYouOverlay) return "page";
+            if (ov == _qrFullscreenOverlay) return "zoom";
+            return "modal";
+        }
+
+        private static void UpdateUnderlyingPageDepth()
+        {
+            if (!FxWindowTransitions) return;
+            try
+            {
+                bool hasThankYou = _thankYouOverlay != null && _activeOverlays.Contains(_thankYouOverlay);
+                bool hasTopModal = false;
+                for (int i = 0; i < _activeOverlays.Count; i++)
+                {
+                    if (_activeOverlays[i] != _thankYouOverlay)
+                    {
+                        hasTopModal = true;
+                        break;
+                    }
+                }
+
+                QuarticEase ease = new QuarticEase();
+                ease.EasingMode = EasingMode.EaseOut;
+                Duration dur = new Duration(TimeSpan.FromMilliseconds(300));
+
+                if (_mainContentPanel != null)
+                {
+                    ScaleTransform ms;
+                    TranslateTransform mt;
+                    EnsureTransformGroup(_mainContentPanel, out ms, out mt);
+
+                    double targetScale = hasThankYou ? 0.962 : (hasTopModal ? 0.976 : 1.0);
+                    double targetX = hasThankYou ? -28.0 : 0.0;
+                    double targetOpacity = hasThankYou ? 0.16 : (hasTopModal ? 0.68 : 1.0);
+
+                    DoubleAnimation sa = new DoubleAnimation(targetScale, dur);
+                    sa.EasingFunction = ease;
+                    DoubleAnimation xa = new DoubleAnimation(targetX, dur);
+                    xa.EasingFunction = ease;
+                    DoubleAnimation oa = new DoubleAnimation(targetOpacity, dur);
+                    oa.EasingFunction = ease;
+
+                    ms.BeginAnimation(ScaleTransform.ScaleXProperty, sa);
+                    ms.BeginAnimation(ScaleTransform.ScaleYProperty, sa);
+                    mt.BeginAnimation(TranslateTransform.XProperty, xa);
+                    _mainContentPanel.BeginAnimation(UIElement.OpacityProperty, oa);
+
+                    if (FxGlassBlur)
+                    {
+                        bool shouldBlur = hasTopModal && !hasThankYou;
+                        BlurEffect blur = _mainContentPanel.Effect as BlurEffect;
+                        if (shouldBlur)
+                        {
+                            if (blur == null)
+                            {
+                                blur = new BlurEffect();
+                                blur.Radius = 0.0;
+                                blur.RenderingBias = RenderingBias.Performance;
+                                _mainContentPanel.Effect = blur;
+                            }
+                            DoubleAnimation ba = new DoubleAnimation(4.5, dur);
+                            ba.EasingFunction = ease;
+                            blur.BeginAnimation(BlurEffect.RadiusProperty, ba);
+                        }
+                        else if (blur != null)
+                        {
+                            DoubleAnimation ba = new DoubleAnimation(0.0, new Duration(TimeSpan.FromMilliseconds(220)));
+                            ba.EasingFunction = ease;
+                            ba.Completed += delegate
+                            {
+                                if (_activeOverlays.Count == 0 && _mainContentPanel != null)
+                                    _mainContentPanel.Effect = null;
+                            };
+                            blur.BeginAnimation(BlurEffect.RadiusProperty, ba);
+                        }
+                    }
+                }
+
+                if (hasThankYou && _thankYouContent != null)
+                {
+                    ScaleTransform ts;
+                    TranslateTransform tt;
+                    EnsureTransformGroup(_thankYouContent, out ts, out tt);
+
+                    double tyScale = hasTopModal ? 0.974 : 1.0;
+                    double tyOpacity = hasTopModal ? 0.68 : 1.0;
+
+                    DoubleAnimation tsa = new DoubleAnimation(tyScale, dur);
+                    tsa.EasingFunction = ease;
+                    DoubleAnimation toa = new DoubleAnimation(tyOpacity, dur);
+                    toa.EasingFunction = ease;
+
+                    ts.BeginAnimation(ScaleTransform.ScaleXProperty, tsa);
+                    ts.BeginAnimation(ScaleTransform.ScaleYProperty, tsa);
+                    _thankYouContent.BeginAnimation(UIElement.OpacityProperty, toa);
+                }
+            }
+            catch { }
+        }
+
         private static void ShowOverlay(UIElement ov)
         {
             if (ov == null) return;
             try
             {
-                if (_hideOverlayTimer != null && _hideOverlayElem == ov)
+                DispatcherTimer pendingTimer;
+                if (_overlayHideTimers.TryGetValue(ov, out pendingTimer))
                 {
-                    _hideOverlayTimer.Stop();
-                    _hideOverlayElem = null;
+                    pendingTimer.Stop();
+                    _overlayHideTimers.Remove(ov);
                 }
+
+                if (!_activeOverlays.Contains(ov))
+                    _activeOverlays.Add(ov);
+
+                ov.IsHitTestVisible = true;
+                FrameworkElement inner = GetOverlayInnerContent(ov);
+                string mode = GetOverlayTransitionMode(ov);
+
                 if (FxWindowTransitions)
                 {
                     ov.Opacity = 0.0;
                     ov.Visibility = Visibility.Visible;
-                    ov.RenderTransformOrigin = new Point(0.5, 0.5);
-                    ScaleTransform st = new ScaleTransform(0.96, 0.96);
-                    ov.RenderTransform = st;
-                    CubicEase ease = new CubicEase();
-                    ease.EasingMode = EasingMode.EaseOut;
-                    Duration dur = new Duration(TimeSpan.FromMilliseconds(240));
-                    DoubleAnimation oa = new DoubleAnimation(0.0, 1.0, dur);
-                    oa.EasingFunction = ease;
-                    DoubleAnimation sa = new DoubleAnimation(0.96, 1.0, dur);
-                    sa.EasingFunction = ease;
-                    ov.BeginAnimation(UIElement.OpacityProperty, oa);
-                    st.BeginAnimation(ScaleTransform.ScaleXProperty, sa);
-                    st.BeginAnimation(ScaleTransform.ScaleYProperty, sa);
+
+                    QuarticEase easeOut = new QuarticEase();
+                    easeOut.EasingMode = EasingMode.EaseOut;
+
+                    Duration scrimDur = new Duration(TimeSpan.FromMilliseconds(mode == "page" ? 290 : 230));
+                    DoubleAnimation scrimFade = new DoubleAnimation(0.0, 1.0, scrimDur);
+                    scrimFade.EasingFunction = easeOut;
+                    ov.BeginAnimation(UIElement.OpacityProperty, scrimFade);
+
+                    if (inner != null)
+                    {
+                        ScaleTransform st;
+                        TranslateTransform tt;
+                        EnsureTransformGroup(inner, out st, out tt);
+
+                        if (mode == "page")
+                        {
+                            inner.Opacity = 0.0;
+                            st.ScaleX = 0.985;
+                            st.ScaleY = 0.985;
+                            tt.X = 44.0;
+                            tt.Y = 0.0;
+
+                            Duration pageDur = new Duration(TimeSpan.FromMilliseconds(360));
+                            DoubleAnimation ia = new DoubleAnimation(0.0, 1.0, pageDur);
+                            ia.EasingFunction = easeOut;
+                            DoubleAnimation xa = new DoubleAnimation(44.0, 0.0, pageDur);
+                            xa.EasingFunction = easeOut;
+                            DoubleAnimation sa = new DoubleAnimation(0.985, 1.0, pageDur);
+                            sa.EasingFunction = easeOut;
+
+                            inner.BeginAnimation(UIElement.OpacityProperty, ia);
+                            tt.BeginAnimation(TranslateTransform.XProperty, xa);
+                            st.BeginAnimation(ScaleTransform.ScaleXProperty, sa);
+                            st.BeginAnimation(ScaleTransform.ScaleYProperty, sa);
+                        }
+                        else if (mode == "zoom")
+                        {
+                            inner.Opacity = 0.0;
+                            st.ScaleX = 0.86;
+                            st.ScaleY = 0.86;
+                            tt.X = 0.0;
+                            tt.Y = 0.0;
+
+                            Duration zoomDur = new Duration(TimeSpan.FromMilliseconds(280));
+                            DoubleAnimation ia = new DoubleAnimation(0.0, 1.0, zoomDur);
+                            ia.EasingFunction = easeOut;
+                            DoubleAnimation sa = new DoubleAnimation(0.86, 1.0, zoomDur);
+                            sa.EasingFunction = easeOut;
+
+                            inner.BeginAnimation(UIElement.OpacityProperty, ia);
+                            st.BeginAnimation(ScaleTransform.ScaleXProperty, sa);
+                            st.BeginAnimation(ScaleTransform.ScaleYProperty, sa);
+                        }
+                        else
+                        {
+                            inner.Opacity = 0.0;
+                            st.ScaleX = 0.94;
+                            st.ScaleY = 0.94;
+                            tt.X = 0.0;
+                            tt.Y = 22.0;
+
+                            Duration cardDur = new Duration(TimeSpan.FromMilliseconds(300));
+                            BackEase subtleOvershoot = new BackEase();
+                            subtleOvershoot.Amplitude = 0.14;
+                            subtleOvershoot.EasingMode = EasingMode.EaseOut;
+
+                            DoubleAnimation ia = new DoubleAnimation(0.0, 1.0, new Duration(TimeSpan.FromMilliseconds(240)));
+                            ia.EasingFunction = easeOut;
+                            DoubleAnimation ya = new DoubleAnimation(22.0, 0.0, cardDur);
+                            ya.EasingFunction = easeOut;
+                            DoubleAnimation sa = new DoubleAnimation(0.94, 1.0, cardDur);
+                            sa.EasingFunction = subtleOvershoot;
+
+                            inner.BeginAnimation(UIElement.OpacityProperty, ia);
+                            tt.BeginAnimation(TranslateTransform.YProperty, ya);
+                            st.BeginAnimation(ScaleTransform.ScaleXProperty, sa);
+                            st.BeginAnimation(ScaleTransform.ScaleYProperty, sa);
+                        }
+                    }
+
+                    UpdateUnderlyingPageDepth();
                 }
                 else
                 {
                     ov.Opacity = 1.0;
                     ov.Visibility = Visibility.Visible;
+                    if (inner != null) inner.Opacity = 1.0;
                 }
             }
             catch
@@ -1442,20 +1964,78 @@ ${csPlatformEntries}
             if (ov == null) return;
             try
             {
+                _activeOverlays.Remove(ov);
+                ov.IsHitTestVisible = false;
+                FrameworkElement inner = GetOverlayInnerContent(ov);
+                string mode = GetOverlayTransitionMode(ov);
+
                 if (FxWindowTransitions)
                 {
-                    _hideOverlayElem = ov;
-                    DoubleAnimation oa = new DoubleAnimation(0.0, new Duration(TimeSpan.FromMilliseconds(180)));
+                    UpdateUnderlyingPageDepth();
+
+                    CubicEase easeIn = new CubicEase();
+                    easeIn.EasingMode = EasingMode.EaseIn;
+                    Duration outDur = new Duration(TimeSpan.FromMilliseconds(200));
+
+                    DoubleAnimation oa = new DoubleAnimation(0.0, outDur);
+                    oa.EasingFunction = easeIn;
                     ov.BeginAnimation(UIElement.OpacityProperty, oa);
-                    if (_hideOverlayTimer != null) _hideOverlayTimer.Stop();
-                    _hideOverlayTimer = new DispatcherTimer();
-                    _hideOverlayTimer.Interval = TimeSpan.FromMilliseconds(200);
-                    _hideOverlayTimer.Tick += delegate
+
+                    if (inner != null)
                     {
-                        if (_hideOverlayElem != null) _hideOverlayElem.Visibility = Visibility.Collapsed;
-                        if (_hideOverlayTimer != null) _hideOverlayTimer.Stop();
+                        ScaleTransform st;
+                        TranslateTransform tt;
+                        EnsureTransformGroup(inner, out st, out tt);
+
+                        DoubleAnimation ia = new DoubleAnimation(0.0, outDur);
+                        ia.EasingFunction = easeIn;
+                        inner.BeginAnimation(UIElement.OpacityProperty, ia);
+
+                        if (mode == "page")
+                        {
+                            DoubleAnimation xa = new DoubleAnimation(34.0, outDur);
+                            xa.EasingFunction = easeIn;
+                            tt.BeginAnimation(TranslateTransform.XProperty, xa);
+                        }
+                        else if (mode == "zoom")
+                        {
+                            DoubleAnimation sa = new DoubleAnimation(0.88, outDur);
+                            sa.EasingFunction = easeIn;
+                            st.BeginAnimation(ScaleTransform.ScaleXProperty, sa);
+                            st.BeginAnimation(ScaleTransform.ScaleYProperty, sa);
+                        }
+                        else
+                        {
+                            DoubleAnimation ya = new DoubleAnimation(14.0, outDur);
+                            ya.EasingFunction = easeIn;
+                            DoubleAnimation sa = new DoubleAnimation(0.955, outDur);
+                            sa.EasingFunction = easeIn;
+                            tt.BeginAnimation(TranslateTransform.YProperty, ya);
+                            st.BeginAnimation(ScaleTransform.ScaleXProperty, sa);
+                            st.BeginAnimation(ScaleTransform.ScaleYProperty, sa);
+                        }
+                    }
+
+                    DispatcherTimer oldTimer;
+                    if (_overlayHideTimers.TryGetValue(ov, out oldTimer))
+                    {
+                        oldTimer.Stop();
+                        _overlayHideTimers.Remove(ov);
+                    }
+
+                    DispatcherTimer hideTimer = new DispatcherTimer();
+                    hideTimer.Interval = TimeSpan.FromMilliseconds(215);
+                    hideTimer.Tick += delegate
+                    {
+                        hideTimer.Stop();
+                        _overlayHideTimers.Remove(ov);
+                        if (!_activeOverlays.Contains(ov))
+                        {
+                            ov.Visibility = Visibility.Collapsed;
+                        }
                     };
-                    _hideOverlayTimer.Start();
+                    _overlayHideTimers[ov] = hideTimer;
+                    hideTimer.Start();
                 }
                 else
                 {
@@ -1473,11 +2053,17 @@ ${csPlatformEntries}
             if (!FxShakeError || element == null) return;
             try
             {
-                TranslateTransform tt = new TranslateTransform();
-                element.RenderTransform = tt;
-                DoubleAnimation anim = new DoubleAnimation(-8.0, 8.0, new Duration(TimeSpan.FromMilliseconds(40)));
+                ScaleTransform st;
+                TranslateTransform tt;
+                EnsureTransformGroup(element, out st, out tt);
+                DoubleAnimation anim = new DoubleAnimation(-7.0, 7.0, new Duration(TimeSpan.FromMilliseconds(42)));
                 anim.AutoReverse = true;
                 anim.RepeatBehavior = new RepeatBehavior(3);
+                anim.FillBehavior = FillBehavior.Stop;
+                anim.Completed += delegate
+                {
+                    try { tt.BeginAnimation(TranslateTransform.XProperty, new DoubleAnimation(0.0, new Duration(TimeSpan.FromMilliseconds(60)))); } catch { }
+                };
                 tt.BeginAnimation(TranslateTransform.XProperty, anim);
             }
             catch { }
@@ -1539,7 +2125,20 @@ ${csPlatformEntries}
                 string logFile = Path.Combine(GetTargetInstallPath(p), "install.log");
                 if (File.Exists(logFile))
                 {
+                    bool wasCollapsed = _uninstallButton.Visibility != Visibility.Visible;
                     _uninstallButton.Visibility = Visibility.Visible;
+                    if (wasCollapsed && FxWindowTransitions)
+                    {
+                        try
+                        {
+                            CubicEase ease = new CubicEase();
+                            ease.EasingMode = EasingMode.EaseOut;
+                            DoubleAnimation fadeIn = new DoubleAnimation(0.0, 1.0, new Duration(TimeSpan.FromMilliseconds(220)));
+                            fadeIn.EasingFunction = ease;
+                            _uninstallButton.BeginAnimation(UIElement.OpacityProperty, fadeIn);
+                        }
+                        catch { }
+                    }
                     if (!_isInstalledDone) _installButton.Content = MsgUpdate;
                     return;
                 }
