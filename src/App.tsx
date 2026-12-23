@@ -35,6 +35,7 @@ import { generateWindowsIco } from './icoGenerator';
 import {
   NativeCSharpOptions,
   NativePlatformType,
+  BrandLogoPlacement,
   generateNativeCSharpWpfCode,
   generateAssemblyInfoCs,
   generateAppManifest,
@@ -42,6 +43,8 @@ import {
   generateNativeExeReadme,
   generateSafeExeBaseName,
 } from './csharpWpfGenerator';
+
+const DEFAULT_BRAND_LOGO_URL = '/assets/aistudio/male_6f225c8d.png';
 import { 
   Package, 
   Image as ImageIcon, 
@@ -187,6 +190,10 @@ export interface GameSettings {
   enableThankYouModule?: boolean;
   thankYouText?: string;
   iban?: string;
+  showBrandLogo?: boolean;
+  brandLogoPlacement?: BrandLogoPlacement;
+  brandLogoSize?: number;
+  brandLogoOpacity?: number;
 }
 
 const getAutosaveValue = (key: string, defaultValue: any) => {
@@ -455,6 +462,13 @@ export default function App() {
   const [qrCodeFile, setQrCodeFile] = useState<File | null>(null);
   const [qrCodePreview, setQrCodePreview] = useState<string | null>(null);
   const [qrLoadError, setQrLoadError] = useState(false);
+  const [showBrandLogo, setShowBrandLogo] = useState<boolean>(() => getAutosaveValue('showBrandLogo', true));
+  const [brandLogoPlacement, setBrandLogoPlacement] = useState<BrandLogoPlacement>(() => getAutosaveValue('brandLogoPlacement', 'bottom-left'));
+  const [brandLogoSize, setBrandLogoSize] = useState<number>(() => getAutosaveValue('brandLogoSize', 38));
+  const [brandLogoOpacity, setBrandLogoOpacity] = useState<number>(() => getAutosaveValue('brandLogoOpacity', 92));
+  const [brandLogoPreview, setBrandLogoPreview] = useState<string>(DEFAULT_BRAND_LOGO_URL);
+  const [brandLogoFile, setBrandLogoFile] = useState<File | null>(null);
+  const [isCustomBrandLogo, setIsCustomBrandLogo] = useState<boolean>(false);
   const [bannerLoadError, setBannerLoadError] = useState(false);
   const [showSupportQrMockup, setShowSupportQrMockup] = useState(false);
   const [showFullscreenQrMockup, setShowFullscreenQrMockup] = useState(false);
@@ -494,6 +508,21 @@ export default function App() {
       }
     } catch (e) {
       console.error('Failed to load persistent QR code', e);
+    }
+
+    try {
+      const savedLogoData = localStorage.getItem('aegis_persistent_brand_logo_data');
+      const savedLogoName = localStorage.getItem('aegis_persistent_brand_logo_name') || 'logo.png';
+      if (savedLogoData) {
+        setBrandLogoPreview(savedLogoData);
+        setIsCustomBrandLogo(true);
+        const reconstructedLogo = dataURLtoFile(savedLogoData, savedLogoName);
+        if (reconstructedLogo) {
+          setBrandLogoFile(reconstructedLogo);
+        }
+      }
+    } catch (e) {
+      console.error('Failed to load persistent brand logo', e);
     }
 
     // Restore last working banner from IndexedDB
@@ -754,6 +783,10 @@ export default function App() {
       enableThankYouModule,
       thankYouText,
       iban,
+      showBrandLogo,
+      brandLogoPlacement,
+      brandLogoSize,
+      brandLogoOpacity,
     };
     localStorage.setItem('aegis_installer_autosave', JSON.stringify(data));
   }, [
@@ -798,6 +831,10 @@ export default function App() {
     enableThankYouModule,
     thankYouText,
     iban,
+    showBrandLogo,
+    brandLogoPlacement,
+    brandLogoSize,
+    brandLogoOpacity,
   ]);
 
   const [cropModalOpen, setCropModalOpen] = useState(false);
@@ -848,10 +885,58 @@ export default function App() {
 
   const bannerInputRef = useRef<HTMLInputElement>(null);
   const qrInputRef = useRef<HTMLInputElement>(null);
+  const brandLogoInputRef = useRef<HTMLInputElement>(null);
   const filesInputRef = useRef<HTMLInputElement>(null);
   const folderInputRef = useRef<HTMLInputElement>(null);
   const postToolFilesInputRef = useRef<HTMLInputElement>(null);
   const postToolFolderInputRef = useRef<HTMLInputElement>(null);
+
+  const handleBrandLogoChange = (e: React.ChangeEvent<HTMLInputElement>) => {
+    if (e.target.files && e.target.files[0]) {
+      const file = e.target.files[0];
+      const reader = new FileReader();
+      reader.onload = (event) => {
+        const dataUrl = event.target?.result as string;
+        setBrandLogoPreview(dataUrl);
+        setIsCustomBrandLogo(true);
+        setShowBrandLogo(true);
+        try {
+          if (dataUrl.length < 3_500_000) {
+            localStorage.setItem('aegis_persistent_brand_logo_data', dataUrl);
+            localStorage.setItem('aegis_persistent_brand_logo_name', file.name || 'logo.png');
+          }
+        } catch (err) {
+          console.error('Failed to save custom brand logo to localStorage', err);
+        }
+      };
+      reader.readAsDataURL(file);
+      setBrandLogoFile(file);
+      if (brandLogoInputRef.current) brandLogoInputRef.current.value = '';
+    }
+  };
+
+  const resetBrandLogoToDefault = () => {
+    setBrandLogoPreview(DEFAULT_BRAND_LOGO_URL);
+    setBrandLogoFile(null);
+    setIsCustomBrandLogo(false);
+    setShowBrandLogo(true);
+    try {
+      localStorage.removeItem('aegis_persistent_brand_logo_data');
+      localStorage.removeItem('aegis_persistent_brand_logo_name');
+    } catch { }
+  };
+
+  const resolveBrandLogoBlob = async (): Promise<Blob | null> => {
+    if (!showBrandLogo) return null;
+    if (brandLogoFile) return brandLogoFile;
+    try {
+      const resp = await fetch(brandLogoPreview || DEFAULT_BRAND_LOGO_URL);
+      if (!resp.ok) return null;
+      return await resp.blob();
+    } catch {
+      return null;
+    }
+  };
 
   const handleQrChange = (e: React.ChangeEvent<HTMLInputElement>) => {
     if (e.target.files && e.target.files[0]) {
@@ -1419,6 +1504,7 @@ try {
         }
     }
     $bannerPath = Join-Path $PSScriptRoot "Assets\\banner.jpg"
+    $brandLogoPath = Join-Path $PSScriptRoot "Assets\\logo.png"
     $ValidationPath = '${psValidationPath}'
     $AllValidationPaths = @(${psAllValidationPathsArray})
     $InstallRelativePath = '${psInstallRelativePath}'
@@ -1589,6 +1675,8 @@ try {
             </Rectangle>
 
             <Button Name="CloseButtonTop" Content="✕" HorizontalAlignment="Right" VerticalAlignment="Top" Margin="10" Width="30" Height="30" Background="${bgHover}" Foreground="${eColorButton}" BorderThickness="0" FontSize="14" Cursor="Hand" Grid.Row="0"/>
+            ${showBrandLogo && brandLogoPlacement === 'top-left' ? `<Image Name="BrandLogoImage" Height="${Math.max(24, Math.min(72, Math.round(brandLogoSize)))}" MaxWidth="160" Stretch="Uniform" HorizontalAlignment="Left" VerticalAlignment="Top" Margin="16,10,0,0" Opacity="${(Math.max(25, Math.min(100, brandLogoOpacity)) / 100).toFixed(2)}" Cursor="Hand" RenderOptions.BitmapScalingMode="HighQuality" ToolTip="${eAuthor}" Grid.Row="0" Panel.ZIndex="15"><Image.Effect><DropShadowEffect Color="#FF000000" Direction="270" ShadowDepth="2" BlurRadius="10" Opacity="0.55"/></Image.Effect></Image>` : ''}
+            ${showBrandLogo && brandLogoPlacement === 'banner-bottom-right' ? `<Image Name="BrandLogoImage" Height="${Math.max(24, Math.min(72, Math.round(brandLogoSize)))}" MaxWidth="160" Stretch="Uniform" HorizontalAlignment="Right" VerticalAlignment="Bottom" Margin="0,0,18,6" Opacity="${(Math.max(25, Math.min(100, brandLogoOpacity)) / 100).toFixed(2)}" Cursor="Hand" RenderOptions.BitmapScalingMode="HighQuality" ToolTip="${eAuthor}" Grid.Row="0" Panel.ZIndex="15"><Image.Effect><DropShadowEffect Color="#FF000000" Direction="270" ShadowDepth="2" BlurRadius="10" Opacity="0.55"/></Image.Effect></Image>` : ''}
             
             <StackPanel Grid.Row="1" Margin="30,20,30,20" Background="Transparent">
             <Grid Margin="0,0,0,20">
@@ -1650,11 +1738,18 @@ try {
             </Grid>
             <ProgressBar Name="InstallProgress" Height="10" Minimum="0" Maximum="100" Background="${eColorSurface}" Foreground="${eColorAccent}" BorderThickness="0" Margin="0,0,0,18" IsIndeterminate="False"/>
             
-            <StackPanel Orientation="Horizontal" HorizontalAlignment="Right">
-                <Button Name="UninstallButton" Content="${t.scriptUninstall}" Width="100" Height="32" Margin="0,0,10,0" Background="#993333" Foreground="${eColorButton}" BorderThickness="0" FontSize="12" FontWeight="Bold" Cursor="Hand" Visibility="Collapsed"/>
-                <Button Name="CloseButton" Content="${t.scriptClose}" Width="100" Height="32" Margin="0,0,10,0" Background="${accentHover}" Foreground="${eColorButton}" BorderThickness="0" FontSize="12" Cursor="Hand"/>
-                <Button Name="InstallButton" Content="${t.scriptInstall}" Width="140" Height="32" Background="${eColorAccent}" Foreground="${eColorButtonPrimary}" BorderThickness="0" FontSize="12" FontWeight="Bold" Cursor="Hand"/>
-            </StackPanel>
+            <Grid>
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="Auto"/>
+                    <ColumnDefinition Width="*"/>
+                </Grid.ColumnDefinitions>
+                ${showBrandLogo && brandLogoPlacement === 'bottom-left' ? `<Image Name="BrandLogoImage" Grid.Column="0" Height="${Math.max(24, Math.min(72, Math.round(brandLogoSize)))}" MaxWidth="114" Stretch="Uniform" HorizontalAlignment="Left" VerticalAlignment="Center" Margin="0,0,10,0" Opacity="${(Math.max(25, Math.min(100, brandLogoOpacity)) / 100).toFixed(2)}" Cursor="Hand" RenderOptions.BitmapScalingMode="HighQuality" ToolTip="${eAuthor}"><Image.Effect><DropShadowEffect Color="#FF000000" Direction="270" ShadowDepth="2" BlurRadius="10" Opacity="0.55"/></Image.Effect></Image>` : ''}
+                <StackPanel Grid.Column="1" Orientation="Horizontal" HorizontalAlignment="Right" VerticalAlignment="Center">
+                    <Button Name="UninstallButton" Content="${t.scriptUninstall}" Width="100" Height="32" Margin="0,0,10,0" Background="#993333" Foreground="${eColorButton}" BorderThickness="0" FontSize="12" FontWeight="Bold" Cursor="Hand" Visibility="Collapsed"/>
+                    <Button Name="CloseButton" Content="${t.scriptClose}" Width="100" Height="32" Margin="0,0,10,0" Background="${accentHover}" Foreground="${eColorButton}" BorderThickness="0" FontSize="12" Cursor="Hand"/>
+                    <Button Name="InstallButton" Content="${t.scriptInstall}" Width="140" Height="32" Background="${eColorAccent}" Foreground="${eColorButtonPrimary}" BorderThickness="0" FontSize="12" FontWeight="Bold" Cursor="Hand"/>
+                </StackPanel>
+            </Grid>
         </StackPanel>
 
         <Grid Name="QrOverlay" Visibility="Collapsed" Background="#CC000000" Grid.Row="0" Grid.RowSpan="2" Panel.ZIndex="100">
@@ -1744,6 +1839,25 @@ try {
             $uri = New-Object System.Uri($bannerPath)
             $BannerImage.Source = New-Object System.Windows.Media.Imaging.BitmapImage -ArgumentList $uri
         } catch { }
+    }
+
+    $BrandLogoImage = $Form.FindName("BrandLogoImage")
+    if ($BrandLogoImage) {
+        if (Test-Path $brandLogoPath) {
+            try {
+                $logoUri = New-Object System.Uri($brandLogoPath)
+                $BrandLogoImage.Source = New-Object System.Windows.Media.Imaging.BitmapImage -ArgumentList $logoUri
+                if (-not [string]::IsNullOrWhiteSpace($AppAuthorLink)) {
+                    $BrandLogoImage.Add_MouseLeftButtonDown({
+                        param($s, $e)
+                        $e.Handled = $true
+                        try { Start-Process $AppAuthorLink } catch { }
+                    })
+                }
+            } catch { }
+        } else {
+            $BrandLogoImage.Visibility = "Collapsed"
+        }
     }
 
     $Form.Add_MouseLeftButtonDown({
@@ -2737,9 +2851,9 @@ try {
                     $postToolSrc = Join-Path $src '${psPostToolFolder}'
                 }
 
-                # Get only files, exclude root banner, qrcode, and audio assets
+                # Get only files, exclude root banner, qrcode, logo, and audio assets
                 $assets = @(Get-ChildItem -Path $src -Recurse -File | Where-Object { 
-                    $isRootEx = ($_.DirectoryName -eq $src -and ($_.Name -eq 'banner.jpg' -or $_.Name -eq 'qrcode.jpg'))
+                    $isRootEx = ($_.DirectoryName -eq $src -and ($_.Name -eq 'banner.jpg' -or $_.Name -eq 'qrcode.jpg' -or $_.Name -eq 'logo.png'))
                     $isAudio = ($_.FullName -match '[\\/]Assets[\\/]audio[\\/]')
                     $isPost = $false
                     if (-not [string]::IsNullOrWhiteSpace($postToolSrc) -and $_.FullName.StartsWith($postToolSrc)) {
@@ -3335,6 +3449,10 @@ if %ERRORLEVEL% neq 0 (
       enableThankYouModule,
       thankYouText,
       iban,
+      showBrandLogo,
+      brandLogoPlacement,
+      brandLogoSize,
+      brandLogoOpacity,
     };
     
     setHistory(prev => {
@@ -3455,6 +3573,14 @@ if %ERRORLEVEL% neq 0 (
         assetsFolder.file("qrcode.jpg", qrCodeFile);
       }
 
+      // Add Brand Logo
+      if (showBrandLogo && assetsFolder) {
+        const logoBlob = await resolveBrandLogoBlob();
+        if (logoBlob) {
+          assetsFolder.file("logo.png", logoBlob);
+        }
+      }
+
       // Add translation files and generate checksums
       if (translationFiles.length > 0 && assetsFolder) {
         const checksums: Record<string, string> = {};
@@ -3527,6 +3653,10 @@ if %ERRORLEVEL% neq 0 (
     hasBanner: Boolean(bannerFile || bannerPreview),
     hasQrCode: Boolean(qrCodeFile || qrCodePreview),
     hasAudio: Boolean(installerEffects.soundClickFeedback),
+    hasBrandLogo: showBrandLogo,
+    brandLogoPlacement,
+    brandLogoSize,
+    brandLogoOpacity,
     colorBg,
     colorSurface,
     colorAccent,
@@ -3632,6 +3762,10 @@ if %ERRORLEVEL% neq 0 (
       enableThankYouModule,
       thankYouText,
       iban,
+      showBrandLogo,
+      brandLogoPlacement,
+      brandLogoSize,
+      brandLogoOpacity,
     };
 
     setHistory(prev => {
@@ -3672,6 +3806,12 @@ if %ERRORLEVEL% neq 0 (
       }
       if (qrCodeFile) {
         payloadZip.file('qrcode.jpg', qrCodeFile);
+      }
+      if (showBrandLogo) {
+        const logoBlob = await resolveBrandLogoBlob();
+        if (logoBlob) {
+          payloadZip.file('logo.png', logoBlob);
+        }
       }
       if (installerEffects.soundClickFeedback) {
         const audioDir = payloadZip.folder('audio');
@@ -3827,6 +3967,10 @@ if %ERRORLEVEL% neq 0 (
                         setColorTextButton(item.colorTextButton || '#F5F7F2');
                         setColorTextButtonPrimary(item.colorTextButtonPrimary || '#F5F7F2');
                         setColorTextBadge(item.colorTextBadge || '#F5F7F2');
+                        if (typeof item.showBrandLogo === 'boolean') setShowBrandLogo(item.showBrandLogo);
+                        if (item.brandLogoPlacement) setBrandLogoPlacement(item.brandLogoPlacement);
+                        if (typeof item.brandLogoSize === 'number') setBrandLogoSize(item.brandLogoSize);
+                        if (typeof item.brandLogoOpacity === 'number') setBrandLogoOpacity(item.brandLogoOpacity);
                         // Restore saved banner image, original source for re-cropping, placement, position, and crop
                         loadBannerAsset(item.id).then((savedBanner) => {
                           if (savedBanner && savedBanner.croppedDataUrl) {
@@ -3976,6 +4120,7 @@ if %ERRORLEVEL% neq 0 (
           {/* Always-mounted hidden file inputs so refs work from any tab */}
           <input type="file" accept="image/png, image/jpeg" className="hidden" ref={bannerInputRef} onChange={handleBannerChange} />
           <input type="file" accept="image/png, image/jpeg" className="hidden" ref={qrInputRef} onChange={handleQrChange} />
+          <input type="file" accept="image/png, image/webp, image/jpeg" className="hidden" ref={brandLogoInputRef} onChange={handleBrandLogoChange} />
           <input type="file" multiple className="hidden" ref={filesInputRef} onChange={handleFilesChange} />
           <input type="file" webkitdirectory="" multiple className="hidden" ref={folderInputRef} onChange={handleFolderChange} />
           <input type="file" multiple className="hidden" ref={postToolFilesInputRef} onChange={handlePostToolFilesChange} />
@@ -4449,6 +4594,115 @@ if %ERRORLEVEL% neq 0 (
                         >
                           {t.deleteBtn}
                         </button>
+                      </div>
+                    </div>
+                  )}
+                </section>
+
+                {/* Author Brand Logo Card */}
+                <section className="bg-[#10160F] border border-[#273522] rounded-lg p-4 space-y-3 shrink-0 shadow-sm">
+                  <div className="flex items-center justify-between pb-2 border-b border-[#232F1E]">
+                    <span className="text-[11px] font-bold text-[#A4B599] uppercase tracking-wider">Logo na hlavnej stránke</span>
+                    <label className="flex items-center gap-1.5 cursor-pointer select-none">
+                      <span className="text-[10px] text-[#8FA185]">{showBrandLogo ? 'Zapnuté' : 'Skryté'}</span>
+                      <input
+                        type="checkbox"
+                        checked={showBrandLogo}
+                        onChange={(e) => setShowBrandLogo(e.target.checked)}
+                        className="accent-[#6C855E] w-3.5 h-3.5 cursor-pointer"
+                      />
+                    </label>
+                  </div>
+
+                  <div className="flex items-center gap-3 bg-[#0D120C] border border-[#273522] rounded-md p-2.5">
+                    <div className="w-20 h-12 rounded bg-[#080B07] border border-[#232F1E] flex items-center justify-center p-1.5 shrink-0 overflow-hidden">
+                      <img
+                        src={brandLogoPreview || DEFAULT_BRAND_LOGO_URL}
+                        alt="Logo autora"
+                        referrerPolicy="no-referrer"
+                        className="max-w-full max-h-full object-contain drop-shadow-[0_2px_6px_rgba(0,0,0,0.65)]"
+                      />
+                    </div>
+                    <div className="flex-1 min-w-0 space-y-1.5">
+                      <p className="text-[11px] font-semibold text-[#F5F7F2] truncate">
+                        {isCustomBrandLogo ? 'Vlastné logo' : 'FLEGO Logo (vstavané)'}
+                      </p>
+                      <div className="flex items-center gap-1.5">
+                        <button
+                          type="button"
+                          onClick={() => brandLogoInputRef.current?.click()}
+                          className="px-2.5 py-1 bg-[#162014] hover:bg-[#23321F] border border-[#3E4B37] text-[#D7E4D0] text-[10px] font-semibold rounded transition-colors cursor-pointer whitespace-nowrap"
+                        >
+                          Nahrať vlastné
+                        </button>
+                        {isCustomBrandLogo && (
+                          <button
+                            type="button"
+                            onClick={resetBrandLogoToDefault}
+                            className="px-2 py-1 bg-[#131A11] hover:bg-[#1E291B] border border-[#2D3B28] text-[#919B82] hover:text-[#F5F7F2] text-[10px] rounded transition-colors cursor-pointer whitespace-nowrap"
+                          >
+                            Obnoviť FLEGO
+                          </button>
+                        )}
+                      </div>
+                    </div>
+                  </div>
+
+                  {showBrandLogo && (
+                    <div className="space-y-2.5">
+                      <div className="space-y-1">
+                        <span className="block text-[9px] uppercase tracking-wider text-[#8FA185]">Nerušivé umiestnenie</span>
+                        <div className="grid grid-cols-3 gap-1 p-1 bg-[#080B07] border border-[#232F1E] rounded-md">
+                          {[
+                            { id: 'bottom-left' as BrandLogoPlacement, label: 'Dole vľavo' },
+                            { id: 'top-left' as BrandLogoPlacement, label: 'Hore vľavo' },
+                            { id: 'banner-bottom-right' as BrandLogoPlacement, label: 'Roh bannera' },
+                          ].map((opt) => (
+                            <button
+                              key={opt.id}
+                              type="button"
+                              onClick={() => setBrandLogoPlacement(opt.id)}
+                              className={`px-1.5 py-1.5 rounded text-[10px] font-medium transition-colors cursor-pointer whitespace-nowrap truncate ${
+                                brandLogoPlacement === opt.id
+                                  ? 'bg-[#2A3B24] text-[#F5F7F2] border border-[#4D6344]'
+                                  : 'text-[#8FA185] hover:text-[#D7E4D0] border border-transparent'
+                              }`}
+                            >
+                              {opt.label}
+                            </button>
+                          ))}
+                        </div>
+                      </div>
+
+                      <div className="grid grid-cols-2 gap-2.5">
+                        <div className="space-y-0.5">
+                          <div className="flex justify-between text-[9px] text-[#919B82]">
+                            <span>Veľkosť</span>
+                            <span className="font-mono tabular-nums">{brandLogoSize} px</span>
+                          </div>
+                          <input
+                            type="range"
+                            min={26}
+                            max={64}
+                            value={brandLogoSize}
+                            onChange={(e) => setBrandLogoSize(Number(e.target.value))}
+                            className="w-full accent-[#6C855E] h-1 cursor-pointer"
+                          />
+                        </div>
+                        <div className="space-y-0.5">
+                          <div className="flex justify-between text-[9px] text-[#919B82]">
+                            <span>Priehľadnosť</span>
+                            <span className="font-mono tabular-nums">{brandLogoOpacity}%</span>
+                          </div>
+                          <input
+                            type="range"
+                            min={35}
+                            max={100}
+                            value={brandLogoOpacity}
+                            onChange={(e) => setBrandLogoOpacity(Number(e.target.value))}
+                            className="w-full accent-[#6C855E] h-1 cursor-pointer"
+                          />
+                        </div>
                       </div>
                     </div>
                   )}
@@ -5429,6 +5683,46 @@ if %ERRORLEVEL% neq 0 (
                         )}
                       </div>
                     )}
+
+                    {/* Unobtrusive Brand Logo inside Banner Zone (top-left or banner-bottom-right) */}
+                    {showBrandLogo && brandLogoPlacement === 'top-left' && (
+                      <a
+                        href={authorLink || undefined}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        title={author || 'Flego'}
+                        onClick={(e) => { if (!authorLink) e.preventDefault(); }}
+                        className="absolute top-2.5 left-4 z-30 transition-all duration-200 hover:scale-105 hover:!opacity-100 cursor-pointer"
+                        style={{ opacity: brandLogoOpacity / 100 }}
+                      >
+                        <img
+                          src={brandLogoPreview || DEFAULT_BRAND_LOGO_URL}
+                          alt={author || 'Logo autora'}
+                          referrerPolicy="no-referrer"
+                          className="object-contain max-w-[160px] drop-shadow-[0_2px_10px_rgba(0,0,0,0.6)]"
+                          style={{ height: `${brandLogoSize}px` }}
+                        />
+                      </a>
+                    )}
+                    {showBrandLogo && brandLogoPlacement === 'banner-bottom-right' && (
+                      <a
+                        href={authorLink || undefined}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        title={author || 'Flego'}
+                        onClick={(e) => { if (!authorLink) e.preventDefault(); }}
+                        className="absolute bottom-1.5 right-[18px] z-30 transition-all duration-200 hover:scale-105 hover:!opacity-100 cursor-pointer"
+                        style={{ opacity: brandLogoOpacity / 100 }}
+                      >
+                        <img
+                          src={brandLogoPreview || DEFAULT_BRAND_LOGO_URL}
+                          alt={author || 'Logo autora'}
+                          referrerPolicy="no-referrer"
+                          className="object-contain max-w-[160px] drop-shadow-[0_2px_10px_rgba(0,0,0,0.6)]"
+                          style={{ height: `${brandLogoSize}px` }}
+                        />
+                      </a>
+                    )}
                   </div>
                   
                   {/* Content */}
@@ -5573,8 +5867,30 @@ if %ERRORLEVEL% neq 0 (
                           isActive={isSimulatingInstall || previewStep === 2}
                         />
                       </div>
-                      <div className="flex gap-[10px] justify-end pb-1 lg:pb-0">
-                        {previewStep === 'update' && !isSimulatingInstall && (
+                      <div className="flex items-center justify-between gap-2 pb-1 lg:pb-0">
+                        <div className="flex items-center shrink-0">
+                          {showBrandLogo && brandLogoPlacement === 'bottom-left' && (
+                            <a
+                              href={authorLink || undefined}
+                              target="_blank"
+                              rel="noopener noreferrer"
+                              title={author || 'Flego'}
+                              onClick={(e) => { if (!authorLink) e.preventDefault(); }}
+                              className="transition-all duration-200 hover:scale-105 hover:!opacity-100 cursor-pointer flex items-center"
+                              style={{ opacity: brandLogoOpacity / 100 }}
+                            >
+                              <img
+                                src={brandLogoPreview || DEFAULT_BRAND_LOGO_URL}
+                                alt={author || 'Logo autora'}
+                                referrerPolicy="no-referrer"
+                                className="object-contain max-w-[114px] drop-shadow-[0_2px_8px_rgba(0,0,0,0.6)]"
+                                style={{ height: `${brandLogoSize}px` }}
+                              />
+                            </a>
+                          )}
+                        </div>
+                        <div className="flex gap-[10px] justify-end">
+                          {previewStep === 'update' && !isSimulatingInstall && (
                           <EffectButton
                             effects={installerEffects}
                             isPrimary={false}
@@ -5624,6 +5940,7 @@ if %ERRORLEVEL% neq 0 (
                                 ? t.scriptUpdate
                                 : t.previewInstall}
                         </EffectButton>
+                        </div>
                       </div>
                     </div>
                   </div>

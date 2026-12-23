@@ -2,6 +2,8 @@ import { InstallerEffectConfig } from './effectsConfig';
 
 export type NativePlatformType = 'steam' | 'xbox' | 'ubisoft' | 'epic' | 'gog' | 'ea';
 
+export type BrandLogoPlacement = 'bottom-left' | 'top-left' | 'banner-bottom-right';
+
 export interface NativeCSharpOptions {
   gameName: string;
   author: string;
@@ -28,6 +30,10 @@ export interface NativeCSharpOptions {
   hasBanner: boolean;
   hasQrCode: boolean;
   hasAudio: boolean;
+  hasBrandLogo?: boolean;
+  brandLogoPlacement?: BrandLogoPlacement;
+  brandLogoSize?: number;
+  brandLogoOpacity?: number;
   colorBg: string;
   colorSurface: string;
   colorAccent: string;
@@ -356,6 +362,17 @@ export function generateNativeCSharpWpfCode(opts: NativeCSharpOptions): string {
   const accentMidLight = lightenWpfHex(accentHex, 0.38);
   const accentBrightCore = lightenWpfHex(accentHex, 0.7);
   const progressStyle = activeEffects.progressBarStyle || 'luxury-sheen';
+  const showBrandLogo = Boolean(opts.hasBrandLogo);
+  const logoPlacement: BrandLogoPlacement = opts.brandLogoPlacement || 'bottom-left';
+  const logoHeight = Math.max(24, Math.min(72, Math.round(opts.brandLogoSize || 38)));
+  const logoOpacityNum = Math.max(0.25, Math.min(1, (opts.brandLogoOpacity ?? 92) / 100));
+  const logoOpacityStr = logoOpacityNum.toFixed(2);
+  const logoMaxWidth = logoPlacement === 'bottom-left' ? 114 : 160;
+  const brandLogoImageXaml = (marginAttr: string, hAlign: string, vAlign: string, extraAttrs: string = '') => `<Image Name="BrandLogoImage" Height="${logoHeight}" MaxWidth="${logoMaxWidth}" Stretch="Uniform" HorizontalAlignment="${hAlign}" VerticalAlignment="${vAlign}" Margin="${marginAttr}" Opacity="${logoOpacityStr}" Cursor="Hand" RenderTransformOrigin="0.5,0.5" RenderOptions.BitmapScalingMode="HighQuality" ToolTip="${eAuthor}"${extraAttrs}>
+                <Image.Effect>
+                    <DropShadowEffect Color="#FF000000" Direction="270" ShadowDepth="2" BlurRadius="10" Opacity="0.55"/>
+                </Image.Effect>
+            </Image>`;
 
   const eSupportText = escapeXml(opts.supportText || t.supportTextInput || 'Podpora');
   const eChangelog = escapeXml(opts.changelog || '');
@@ -706,6 +723,8 @@ export function generateNativeCSharpWpfCode(opts: NativeCSharpOptions): string {
             </Rectangle>
 
             <Button Name="CloseButtonTop" Content="✕" HorizontalAlignment="Right" VerticalAlignment="Top" Margin="10" Width="30" Height="30" Background="${bgHover}" Foreground="${eColorButton}" BorderThickness="0" FontSize="14" Cursor="Hand" Grid.Row="0"/>
+            ${showBrandLogo && logoPlacement === 'top-left' ? brandLogoImageXaml('16,10,0,0', 'Left', 'Top', ' Grid.Row="0" Panel.ZIndex="15"') : ''}
+            ${showBrandLogo && logoPlacement === 'banner-bottom-right' ? brandLogoImageXaml('0,0,18,6', 'Right', 'Bottom', ' Grid.Row="0" Panel.ZIndex="15"') : ''}
 
             <StackPanel Name="MainContentPanel" Grid.Row="1" Margin="30,20,30,20" Background="Transparent" RenderTransformOrigin="0.5,0.5">
                 <Grid Margin="0,0,0,20">
@@ -764,11 +783,18 @@ export function generateNativeCSharpWpfCode(opts: NativeCSharpOptions): string {
                 </Grid>
                 <ProgressBar Name="InstallProgress" Height="10" Minimum="0" Maximum="100" Background="${eColorSurface}" Foreground="${eColorAccent}" BorderThickness="0" Margin="0,0,0,18" IsIndeterminate="False"/>
 
-                <StackPanel Orientation="Horizontal" HorizontalAlignment="Right">
-                    <Button Name="UninstallButton" Content="${escapeXml(t.scriptUninstall || 'Odinštalovať')}" Width="100" Height="32" Margin="0,0,10,0" Background="#993333" Foreground="${eColorButton}" BorderThickness="0" FontSize="12" FontWeight="Bold" Cursor="Hand" Visibility="Collapsed"/>
-                    <Button Name="CloseButton" Content="${escapeXml(t.scriptClose || 'Zavrieť')}" Width="100" Height="32" Margin="0,0,10,0" Background="${accentHover}" Foreground="${eColorButton}" BorderThickness="0" FontSize="12" Cursor="Hand"/>
-                    <Button Name="InstallButton" Content="${escapeXml(t.scriptInstall || 'Inštalovať')}" Width="140" Height="32" Background="${eColorAccent}" Foreground="${eColorButtonPrimary}" BorderThickness="0" FontSize="12" FontWeight="Bold" Cursor="Hand"/>
-                </StackPanel>
+                <Grid>
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="Auto"/>
+                        <ColumnDefinition Width="*"/>
+                    </Grid.ColumnDefinitions>
+                    ${showBrandLogo && logoPlacement === 'bottom-left' ? brandLogoImageXaml('0,0,10,0', 'Left', 'Center', ' Grid.Column="0"') : ''}
+                    <StackPanel Grid.Column="1" Orientation="Horizontal" HorizontalAlignment="Right" VerticalAlignment="Center">
+                        <Button Name="UninstallButton" Content="${escapeXml(t.scriptUninstall || 'Odinštalovať')}" Width="100" Height="32" Margin="0,0,10,0" Background="#993333" Foreground="${eColorButton}" BorderThickness="0" FontSize="12" FontWeight="Bold" Cursor="Hand" Visibility="Collapsed"/>
+                        <Button Name="CloseButton" Content="${escapeXml(t.scriptClose || 'Zavrieť')}" Width="100" Height="32" Margin="0,0,10,0" Background="${accentHover}" Foreground="${eColorButton}" BorderThickness="0" FontSize="12" Cursor="Hand"/>
+                        <Button Name="InstallButton" Content="${escapeXml(t.scriptInstall || 'Inštalovať')}" Width="140" Height="32" Background="${eColorAccent}" Foreground="${eColorButtonPrimary}" BorderThickness="0" FontSize="12" FontWeight="Bold" Cursor="Hand"/>
+                    </StackPanel>
+                </Grid>
             </StackPanel>
 
             <Grid Name="QrOverlay" Visibility="Collapsed" Background="#CC000000" Grid.Row="0" Grid.RowSpan="2" Panel.ZIndex="100">
@@ -1101,6 +1127,21 @@ ${csPlatformEntries}
             {
                 BitmapImage bmp = LoadBitmapFromBytes(ReadEntryFromEmbeddedZip("banner.jpg"));
                 if (bmp != null) bannerImg.Source = bmp;
+            }
+
+            Image brandLogoImg = _window.FindName("BrandLogoImage") as Image;
+            if (brandLogoImg != null)
+            {
+                BitmapImage logoBmp = LoadBitmapFromBytes(ReadEntryFromEmbeddedZip("logo.png"));
+                if (logoBmp != null)
+                {
+                    brandLogoImg.Source = logoBmp;
+                    brandLogoImg.Visibility = Visibility.Visible;
+                }
+                else
+                {
+                    brandLogoImg.Visibility = Visibility.Collapsed;
+                }
             }
 
             byte[] qrBytes = ReadEntryFromEmbeddedZip("qrcode.jpg");
@@ -1531,6 +1572,55 @@ ${csPlatformEntries}
             if (authorLink != null && !string.IsNullOrWhiteSpace(AppAuthorLink))
             {
                 authorLink.MouseLeftButtonDown += delegate { OpenUrlSafe(AppAuthorLink); };
+            }
+
+            Image brandLogo = _window.FindName("BrandLogoImage") as Image;
+            if (brandLogo != null)
+            {
+                double baseLogoOpacity = brandLogo.Opacity;
+                ScaleTransform logoSt;
+                TranslateTransform logoTt;
+                EnsureTransformGroup(brandLogo, out logoSt, out logoTt);
+                brandLogo.MouseEnter += delegate
+                {
+                    try
+                    {
+                        CubicEase ease = new CubicEase();
+                        ease.EasingMode = EasingMode.EaseOut;
+                        Duration d = new Duration(TimeSpan.FromMilliseconds(160));
+                        DoubleAnimation sa = new DoubleAnimation(1.05, d);
+                        sa.EasingFunction = ease;
+                        DoubleAnimation oa = new DoubleAnimation(1.0, d);
+                        oa.EasingFunction = ease;
+                        logoSt.BeginAnimation(ScaleTransform.ScaleXProperty, sa);
+                        logoSt.BeginAnimation(ScaleTransform.ScaleYProperty, sa);
+                        brandLogo.BeginAnimation(UIElement.OpacityProperty, oa);
+                    }
+                    catch { }
+                };
+                brandLogo.MouseLeave += delegate
+                {
+                    try
+                    {
+                        CubicEase ease = new CubicEase();
+                        ease.EasingMode = EasingMode.EaseOut;
+                        Duration d = new Duration(TimeSpan.FromMilliseconds(180));
+                        DoubleAnimation sa = new DoubleAnimation(1.0, d);
+                        sa.EasingFunction = ease;
+                        DoubleAnimation oa = new DoubleAnimation(baseLogoOpacity, d);
+                        oa.EasingFunction = ease;
+                        logoSt.BeginAnimation(ScaleTransform.ScaleXProperty, sa);
+                        logoSt.BeginAnimation(ScaleTransform.ScaleYProperty, sa);
+                        brandLogo.BeginAnimation(UIElement.OpacityProperty, oa);
+                    }
+                    catch { }
+                };
+                brandLogo.MouseLeftButtonDown += delegate(object s, MouseButtonEventArgs e)
+                {
+                    e.Handled = true;
+                    if (!string.IsNullOrWhiteSpace(AppAuthorLink))
+                        OpenUrlSafe(AppAuthorLink);
+                };
             }
 
             TextBlock supportLink = _window.FindName("SupportLink") as TextBlock;
@@ -2496,6 +2586,7 @@ ${csPlatformEntries}
                             string norm = entry.FullName.Replace('\\\\', '/').TrimStart('/');
                             if (string.Equals(norm, "banner.jpg", StringComparison.OrdinalIgnoreCase)) continue;
                             if (string.Equals(norm, "qrcode.jpg", StringComparison.OrdinalIgnoreCase)) continue;
+                            if (string.Equals(norm, "logo.png", StringComparison.OrdinalIgnoreCase)) continue;
                             if (norm.StartsWith("audio/", StringComparison.OrdinalIgnoreCase)) continue;
                             if (!string.IsNullOrEmpty(postPrefix) && norm.StartsWith(postPrefix, StringComparison.OrdinalIgnoreCase))
                             {
