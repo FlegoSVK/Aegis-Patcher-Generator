@@ -364,10 +364,11 @@ export function generateNativeCSharpWpfCode(opts: NativeCSharpOptions): string {
   const progressStyle = activeEffects.progressBarStyle || 'luxury-sheen';
   const showBrandLogo = Boolean(opts.hasBrandLogo);
   const logoPlacement: BrandLogoPlacement = opts.brandLogoPlacement || 'bottom-left';
-  const logoHeight = Math.max(24, Math.min(72, Math.round(opts.brandLogoSize || 38)));
+  const rawLogoHeight = Math.max(24, Math.min(72, Math.round(opts.brandLogoSize || 38)));
+  const logoHeight = logoPlacement === 'bottom-left' ? Math.min(34, rawLogoHeight) : rawLogoHeight;
   const logoOpacityNum = Math.max(0.25, Math.min(1, (opts.brandLogoOpacity ?? 92) / 100));
   const logoOpacityStr = logoOpacityNum.toFixed(2);
-  const logoMaxWidth = logoPlacement === 'bottom-left' ? 114 : 160;
+  const logoMaxWidth = logoPlacement === 'bottom-left' ? 112 : 160;
   const brandLogoImageXaml = (marginAttr: string, hAlign: string, vAlign: string, extraAttrs: string = '') => `<Image Name="BrandLogoImage" Height="${logoHeight}" MaxWidth="${logoMaxWidth}" Stretch="Uniform" HorizontalAlignment="${hAlign}" VerticalAlignment="${vAlign}" Margin="${marginAttr}" Opacity="${logoOpacityStr}" Cursor="Hand" RenderTransformOrigin="0.5,0.5" RenderOptions.BitmapScalingMode="HighQuality" ToolTip="${eAuthor}"${extraAttrs}>
                 <Image.Effect>
                     <DropShadowEffect Color="#FF000000" Direction="270" ShadowDepth="2" BlurRadius="10" Opacity="0.55"/>
@@ -726,76 +727,90 @@ export function generateNativeCSharpWpfCode(opts: NativeCSharpOptions): string {
             ${showBrandLogo && logoPlacement === 'top-left' ? brandLogoImageXaml('16,10,0,0', 'Left', 'Top', ' Grid.Row="0" Panel.ZIndex="15"') : ''}
             ${showBrandLogo && logoPlacement === 'banner-bottom-right' ? brandLogoImageXaml('0,0,18,6', 'Right', 'Bottom', ' Grid.Row="0" Panel.ZIndex="15"') : ''}
 
-            <StackPanel Name="MainContentPanel" Grid.Row="1" Margin="30,20,30,20" Background="Transparent" RenderTransformOrigin="0.5,0.5">
-                <Grid Margin="0,0,0,20">
+            <Grid Name="MainContentPanel" Grid.Row="1" Margin="28,12,28,16" Background="Transparent" RenderTransformOrigin="0.5,0.5">
+                <Grid.RowDefinitions>
+                    <RowDefinition Height="Auto"/>
+                    <RowDefinition Height="*"/>
+                    <RowDefinition Height="Auto"/>
+                </Grid.RowDefinitions>
+
+                <Grid Grid.Row="0" VerticalAlignment="Top">
                     <Grid.ColumnDefinitions>
                         <ColumnDefinition Width="*"/>
                         <ColumnDefinition Width="Auto"/>
                     </Grid.ColumnDefinitions>
-                    <StackPanel Grid.Column="0">
-                        <TextBlock Text="${scriptInstallerTitle}" FontSize="18" FontWeight="Light" Foreground="${eColorTitle}" TextWrapping="Wrap" Margin="0,0,0,4"/>
-                        <StackPanel Orientation="Horizontal" Margin="0,0,0,2">
-                            <TextBlock Text="${escapeXml(t.scriptAuthor || 'Autor:')} " FontSize="12" Foreground="${eColorSecondary}"/>
-                            <TextBlock Name="AuthorLink" Text="${eAuthor}" FontSize="12" Foreground="${eColorLink}" TextDecorations="Underline" Cursor="Hand"/>
+                    <StackPanel Grid.Column="0" Margin="0,0,10,0">
+                        <TextBlock Text="${scriptInstallerTitle}" FontSize="17" LineHeight="21" MaxHeight="44" FontWeight="Light" Foreground="${eColorTitle}" TextWrapping="Wrap" TextTrimming="CharacterEllipsis" Margin="0,0,0,3"/>
+                        <StackPanel Orientation="Horizontal" Margin="0,0,0,1">
+                            <TextBlock Text="${escapeXml(t.scriptAuthor || 'Autor:')} " FontSize="11.5" Foreground="${eColorSecondary}"/>
+                            <TextBlock Name="AuthorLink" Text="${eAuthor}" FontSize="11.5" Foreground="${eColorLink}" TextDecorations="Underline" Cursor="Hand"/>
                         </StackPanel>
-                        <TextBlock Text="${escapeXml(t.scriptForGameVersion || 'Pre verziu hry:')} ${eGameVersion}" FontSize="12" Foreground="${eColorSecondary}" Margin="0,0,0,4"/>
-                        <TextBlock Name="WebLink" Text="${escapeXml(t.scriptTranslationPage || 'Stránka prekladu')}" TextDecorations="Underline" Foreground="${eColorLink}" FontSize="12" Cursor="Hand"/>
-                        <StackPanel Orientation="Horizontal" Margin="0,4,0,0">
+                        <TextBlock Text="${escapeXml(t.scriptForGameVersion || 'Pre verziu hry:')} ${eGameVersion}" FontSize="11.5" Foreground="${eColorSecondary}" Margin="0,0,0,2"/>
+                        <TextBlock Name="WebLink" Text="${escapeXml(t.scriptTranslationPage || 'Stránka prekladu')}" TextDecorations="Underline" Foreground="${eColorLink}" FontSize="11.5" Cursor="Hand"/>
+                        <StackPanel Orientation="Horizontal" Margin="0,3,0,0">
                             <TextBlock Name="SupportLink" Text="${eSupportText}" TextDecorations="Underline" Foreground="${eColorLink}" FontSize="11" Margin="0,0,10,0" Cursor="Hand"/>
                             <TextBlock Name="ChangelogLink" Text="${escapeXml(t.scriptShowNews || 'Zobraziť novinky')}" TextDecorations="Underline" Foreground="${eColorLink}" FontSize="11" Cursor="Hand"/>
                         </StackPanel>
                     </StackPanel>
-                    <StackPanel Grid.Column="1" VerticalAlignment="Top" HorizontalAlignment="Right">
-                        <Border Background="${accentHover}" BorderBrush="${eColorAccent}" BorderThickness="1" CornerRadius="4" Padding="8,4" Margin="0,0,0,4" HorizontalAlignment="Right">
+                    <StackPanel Grid.Column="1" VerticalAlignment="Top" HorizontalAlignment="Right" MaxWidth="200">
+                        <Border Background="${accentHover}" BorderBrush="${eColorAccent}" BorderThickness="1" CornerRadius="4" Padding="8,3" Margin="0,0,0,4" HorizontalAlignment="Right">
                             <TextBlock Text="${eTranVersion}" FontSize="10" Foreground="${eColorBadge}" HorizontalAlignment="Center"/>
                         </Border>
-                        <WrapPanel HorizontalAlignment="Right" MaxWidth="170">
-                            ${orderedPlatforms.includes('steam') ? '<Border Background="#1A2B3C" BorderBrush="#2A475E" BorderThickness="1" CornerRadius="4" Padding="6,3" Margin="2,0,0,3"><TextBlock Text="STEAM" FontSize="8" FontWeight="Bold" Foreground="#66C0F4" HorizontalAlignment="Center"/></Border>' : ''}
-                            ${orderedPlatforms.includes('xbox') ? '<Border Background="#107C10" BorderBrush="#0A5B0A" BorderThickness="1" CornerRadius="4" Padding="6,3" Margin="2,0,0,3"><TextBlock Text="XBOX / PASS" FontSize="8" FontWeight="Bold" Foreground="#FFFFFF" HorizontalAlignment="Center"/></Border>' : ''}
-                            ${orderedPlatforms.includes('ubisoft') ? '<Border Background="#0070ff" BorderBrush="#0080ff" BorderThickness="1" CornerRadius="4" Padding="6,3" Margin="2,0,0,3"><TextBlock Text="UBISOFT" FontSize="8" FontWeight="Bold" Foreground="#FFFFFF" HorizontalAlignment="Center"/></Border>' : ''}
-                            ${orderedPlatforms.includes('epic') ? '<Border Background="#2a2a2a" BorderBrush="#3f3f3f" BorderThickness="1" CornerRadius="4" Padding="6,3" Margin="2,0,0,3"><TextBlock Text="EPIC" FontSize="8" FontWeight="Bold" Foreground="#FFFFFF" HorizontalAlignment="Center"/></Border>' : ''}
-                            ${orderedPlatforms.includes('gog') ? '<Border Background="#5c2f82" BorderBrush="#743b9c" BorderThickness="1" CornerRadius="4" Padding="6,3" Margin="2,0,0,3"><TextBlock Text="GOG" FontSize="8" FontWeight="Bold" Foreground="#FFFFFF" HorizontalAlignment="Center"/></Border>' : ''}
-                            ${orderedPlatforms.includes('ea') ? '<Border Background="#ff4747" BorderBrush="#ff6b6b" BorderThickness="1" CornerRadius="4" Padding="6,3" Margin="2,0,0,3"><TextBlock Text="EA" FontSize="8" FontWeight="Bold" Foreground="#FFFFFF" HorizontalAlignment="Center"/></Border>' : ''}
+                        <WrapPanel HorizontalAlignment="Right" FlowDirection="RightToLeft" MaxWidth="200">
+                            ${orderedPlatforms.includes('steam') ? '<Border FlowDirection="LeftToRight" Background="#1A2B3C" BorderBrush="#2A475E" BorderThickness="1" CornerRadius="4" Padding="5,2" Margin="3,0,0,3"><TextBlock Text="STEAM" FontSize="8" FontWeight="Bold" Foreground="#66C0F4" HorizontalAlignment="Center"/></Border>' : ''}
+                            ${orderedPlatforms.includes('xbox') ? '<Border FlowDirection="LeftToRight" Background="#107C10" BorderBrush="#0A5B0A" BorderThickness="1" CornerRadius="4" Padding="5,2" Margin="3,0,0,3"><TextBlock Text="XBOX / PASS" FontSize="8" FontWeight="Bold" Foreground="#FFFFFF" HorizontalAlignment="Center"/></Border>' : ''}
+                            ${orderedPlatforms.includes('ubisoft') ? '<Border FlowDirection="LeftToRight" Background="#0070ff" BorderBrush="#0080ff" BorderThickness="1" CornerRadius="4" Padding="5,2" Margin="3,0,0,3"><TextBlock Text="UBISOFT" FontSize="8" FontWeight="Bold" Foreground="#FFFFFF" HorizontalAlignment="Center"/></Border>' : ''}
+                            ${orderedPlatforms.includes('epic') ? '<Border FlowDirection="LeftToRight" Background="#2a2a2a" BorderBrush="#3f3f3f" BorderThickness="1" CornerRadius="4" Padding="5,2" Margin="3,0,0,3"><TextBlock Text="EPIC" FontSize="8" FontWeight="Bold" Foreground="#FFFFFF" HorizontalAlignment="Center"/></Border>' : ''}
+                            ${orderedPlatforms.includes('gog') ? '<Border FlowDirection="LeftToRight" Background="#5c2f82" BorderBrush="#743b9c" BorderThickness="1" CornerRadius="4" Padding="5,2" Margin="3,0,0,3"><TextBlock Text="GOG" FontSize="8" FontWeight="Bold" Foreground="#FFFFFF" HorizontalAlignment="Center"/></Border>' : ''}
+                            ${orderedPlatforms.includes('ea') ? '<Border FlowDirection="LeftToRight" Background="#ff4747" BorderBrush="#ff6b6b" BorderThickness="1" CornerRadius="4" Padding="5,2" Margin="3,0,0,3"><TextBlock Text="EA" FontSize="8" FontWeight="Bold" Foreground="#FFFFFF" HorizontalAlignment="Center"/></Border>' : ''}
+                            ${opts.useNoobTool ? '<Border FlowDirection="LeftToRight" Background="#4A154B" BorderBrush="#8A258C" BorderThickness="1" CornerRadius="4" Padding="6,2" Margin="3,0,0,3"><TextBlock Text="Text Tool" FontSize="8" FontWeight="Bold" Foreground="#FFFFFF" HorizontalAlignment="Center"/></Border>' : ''}
                         </WrapPanel>
-                        ${opts.useNoobTool ? '<Border Background="#4A154B" BorderBrush="#8A258C" BorderThickness="1" CornerRadius="4" Padding="8,3" Margin="0,2,0,0" HorizontalAlignment="Right"><TextBlock Text="Text Tool" FontSize="8" FontWeight="Bold" Foreground="#FFFFFF" HorizontalAlignment="Center"/></Border>' : ''}
                     </StackPanel>
                 </Grid>
 
-                <StackPanel Orientation="Horizontal" Margin="0,0,0,5">
-                    <TextBlock Text="${escapeXml(t.scriptGamePath || 'Cesta k hre:')}" FontSize="12" Foreground="${eColorSecondary}"/>
-                    <TextBlock Text="(${escapeXml(t.scriptValidation || 'Overenie')}: ${eValidationDisplay})" FontSize="10" Foreground="#4A5A40" Margin="8,2,0,0" FontStyle="Italic" MaxWidth="360" TextTrimming="CharacterEllipsis"/>
+                <StackPanel Grid.Row="1" VerticalAlignment="Center" Margin="0,6,0,6">
+                    <Grid Margin="0,0,0,4">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="Auto"/>
+                            <ColumnDefinition Width="*"/>
+                        </Grid.ColumnDefinitions>
+                        <TextBlock Grid.Column="0" Text="${escapeXml(t.scriptGamePath || 'Cesta k hre:')}" FontSize="12" Foreground="${eColorSecondary}"/>
+                        <TextBlock Grid.Column="1" Text="(${escapeXml(t.scriptValidation || 'Overenie')}: ${eValidationDisplay})" FontSize="10" Foreground="#4A5A40" Margin="8,2,0,0" FontStyle="Italic" TextTrimming="CharacterEllipsis"/>
+                    </Grid>
+                    <Grid>
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*"/>
+                            <ColumnDefinition Width="Auto"/>
+                        </Grid.ColumnDefinitions>
+                        <TextBox Name="PathTextBox" Grid.Column="0" Height="32" FontSize="12" VerticalContentAlignment="Center" Background="${eColorSurface}" Foreground="${eColorMain}" BorderBrush="${accentHover}" BorderThickness="1" Padding="8,0,8,0"/>
+                        <Button Name="BrowseButton" Content="${escapeXml(t.scriptBrowse || 'Prehľadávať...')}" Grid.Column="1" Width="100" Margin="10,0,0,0" Background="${accentHover}" Foreground="${eColorButton}" BorderThickness="0" Cursor="Hand" FontSize="11" Height="32"/>
+                    </Grid>
                 </StackPanel>
-                <Grid>
-                    <Grid.ColumnDefinitions>
-                        <ColumnDefinition Width="*"/>
-                        <ColumnDefinition Width="Auto"/>
-                    </Grid.ColumnDefinitions>
-                    <TextBox Name="PathTextBox" Grid.Column="0" Height="32" FontSize="12" VerticalContentAlignment="Center" Background="${eColorSurface}" Foreground="${eColorMain}" BorderBrush="${accentHover}" BorderThickness="1" Padding="8,0,8,0"/>
-                    <Button Name="BrowseButton" Content="${escapeXml(t.scriptBrowse || 'Prehľadávať...')}" Grid.Column="1" Width="100" Margin="10,0,0,0" Background="${accentHover}" Foreground="${eColorButton}" BorderThickness="0" Cursor="Hand" FontSize="11" Height="32"/>
-                </Grid>
 
-                <Grid Margin="0,20,0,5">
-                    <StackPanel Orientation="Horizontal" HorizontalAlignment="Left">
-                        <TextBlock Name="StatusText" Text="${escapeXml(t.scriptReady || 'Pripravený na inštaláciu')}" Foreground="${eColorStatus}" FontSize="10" TextWrapping="NoWrap"/>
-                        <TextBlock Name="VerifiedIcon" Text="✔ Verified" Foreground="#4ade80" FontSize="10" Margin="5,0,0,0" Visibility="Collapsed" FontWeight="Bold"/>
-                    </StackPanel>
-                    <TextBlock Name="ProgressPercent" Text="0%" Foreground="${eColorStatus}" FontSize="10" HorizontalAlignment="Right"/>
-                </Grid>
-                <ProgressBar Name="InstallProgress" Height="10" Minimum="0" Maximum="100" Background="${eColorSurface}" Foreground="${eColorAccent}" BorderThickness="0" Margin="0,0,0,18" IsIndeterminate="False"/>
+                <StackPanel Grid.Row="2" VerticalAlignment="Bottom">
+                    <Grid Margin="0,0,0,5">
+                        <StackPanel Orientation="Horizontal" HorizontalAlignment="Left">
+                            <TextBlock Name="StatusText" Text="${escapeXml(t.scriptReady || 'Pripravený na inštaláciu')}" Foreground="${eColorStatus}" FontSize="10" TextWrapping="NoWrap"/>
+                            <TextBlock Name="VerifiedIcon" Text="✔ Verified" Foreground="#4ade80" FontSize="10" Margin="5,0,0,0" Visibility="Collapsed" FontWeight="Bold"/>
+                        </StackPanel>
+                        <TextBlock Name="ProgressPercent" Text="0%" Foreground="${eColorStatus}" FontSize="10" HorizontalAlignment="Right"/>
+                    </Grid>
+                    <ProgressBar Name="InstallProgress" Height="10" Minimum="0" Maximum="100" Background="${eColorSurface}" Foreground="${eColorAccent}" BorderThickness="0" Margin="0,0,0,12" IsIndeterminate="False"/>
 
-                <Grid>
-                    <Grid.ColumnDefinitions>
-                        <ColumnDefinition Width="Auto"/>
-                        <ColumnDefinition Width="*"/>
-                    </Grid.ColumnDefinitions>
-                    ${showBrandLogo && logoPlacement === 'bottom-left' ? brandLogoImageXaml('0,0,10,0', 'Left', 'Center', ' Grid.Column="0"') : ''}
-                    <StackPanel Grid.Column="1" Orientation="Horizontal" HorizontalAlignment="Right" VerticalAlignment="Center">
-                        <Button Name="UninstallButton" Content="${escapeXml(t.scriptUninstall || 'Odinštalovať')}" Width="100" Height="32" Margin="0,0,10,0" Background="#993333" Foreground="${eColorButton}" BorderThickness="0" FontSize="12" FontWeight="Bold" Cursor="Hand" Visibility="Collapsed"/>
-                        <Button Name="CloseButton" Content="${escapeXml(t.scriptClose || 'Zavrieť')}" Width="100" Height="32" Margin="0,0,10,0" Background="${accentHover}" Foreground="${eColorButton}" BorderThickness="0" FontSize="12" Cursor="Hand"/>
-                        <Button Name="InstallButton" Content="${escapeXml(t.scriptInstall || 'Inštalovať')}" Width="140" Height="32" Background="${eColorAccent}" Foreground="${eColorButtonPrimary}" BorderThickness="0" FontSize="12" FontWeight="Bold" Cursor="Hand"/>
-                    </StackPanel>
-                </Grid>
-            </StackPanel>
+                    <Grid MinHeight="34">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="Auto"/>
+                            <ColumnDefinition Width="*"/>
+                        </Grid.ColumnDefinitions>
+                        ${showBrandLogo && logoPlacement === 'bottom-left' ? brandLogoImageXaml('0,0,10,0', 'Left', 'Center', ' Grid.Column="0"') : ''}
+                        <StackPanel Grid.Column="1" Orientation="Horizontal" HorizontalAlignment="Right" VerticalAlignment="Center">
+                            <Button Name="UninstallButton" Content="${escapeXml(t.scriptUninstall || 'Odinštalovať')}" MinWidth="96" Padding="10,0" Height="32" Margin="0,0,10,0" Background="#993333" Foreground="${eColorButton}" BorderThickness="0" FontSize="12" FontWeight="Bold" Cursor="Hand" Visibility="Collapsed"/>
+                            <Button Name="CloseButton" Content="${escapeXml(t.scriptClose || 'Zavrieť')}" MinWidth="96" Padding="10,0" Height="32" Margin="0,0,10,0" Background="${accentHover}" Foreground="${eColorButton}" BorderThickness="0" FontSize="12" Cursor="Hand"/>
+                            <Button Name="InstallButton" Content="${escapeXml(t.scriptInstall || 'Inštalovať')}" MinWidth="140" Padding="14,0" Height="32" Background="${eColorAccent}" Foreground="${eColorButtonPrimary}" BorderThickness="0" FontSize="12" FontWeight="Bold" Cursor="Hand"/>
+                        </StackPanel>
+                    </Grid>
+                </StackPanel>
+            </Grid>
 
             <Grid Name="QrOverlay" Visibility="Collapsed" Background="#CC000000" Grid.Row="0" Grid.RowSpan="2" Panel.ZIndex="100">
                 <Border Name="QrCardBorder" Background="${eColorSurface}" BorderBrush="${eColorAccent}" BorderThickness="1" CornerRadius="10" Margin="40" Padding="20" HorizontalAlignment="Center" VerticalAlignment="Center" RenderTransformOrigin="0.5,0.5">

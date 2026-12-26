@@ -1678,79 +1678,97 @@ try {
             ${showBrandLogo && brandLogoPlacement === 'top-left' ? `<Image Name="BrandLogoImage" Height="${Math.max(24, Math.min(72, Math.round(brandLogoSize)))}" MaxWidth="160" Stretch="Uniform" HorizontalAlignment="Left" VerticalAlignment="Top" Margin="16,10,0,0" Opacity="${(Math.max(25, Math.min(100, brandLogoOpacity)) / 100).toFixed(2)}" Cursor="Hand" RenderOptions.BitmapScalingMode="HighQuality" ToolTip="${eAuthor}" Grid.Row="0" Panel.ZIndex="15"><Image.Effect><DropShadowEffect Color="#FF000000" Direction="270" ShadowDepth="2" BlurRadius="10" Opacity="0.55"/></Image.Effect></Image>` : ''}
             ${showBrandLogo && brandLogoPlacement === 'banner-bottom-right' ? `<Image Name="BrandLogoImage" Height="${Math.max(24, Math.min(72, Math.round(brandLogoSize)))}" MaxWidth="160" Stretch="Uniform" HorizontalAlignment="Right" VerticalAlignment="Bottom" Margin="0,0,18,6" Opacity="${(Math.max(25, Math.min(100, brandLogoOpacity)) / 100).toFixed(2)}" Cursor="Hand" RenderOptions.BitmapScalingMode="HighQuality" ToolTip="${eAuthor}" Grid.Row="0" Panel.ZIndex="15"><Image.Effect><DropShadowEffect Color="#FF000000" Direction="270" ShadowDepth="2" BlurRadius="10" Opacity="0.55"/></Image.Effect></Image>` : ''}
             
-            <StackPanel Grid.Row="1" Margin="30,20,30,20" Background="Transparent">
-            <Grid Margin="0,0,0,20">
-                <Grid.ColumnDefinitions>
-                    <ColumnDefinition Width="*"/>
-                    <ColumnDefinition Width="Auto"/>
-                </Grid.ColumnDefinitions>
-                <StackPanel Grid.Column="0">
-                    <StackPanel Orientation="Horizontal" Margin="0,0,0,4">
-                        <Image Name="WindowIconImage" Width="22" Height="22" Margin="0,0,8,0" VerticalAlignment="Center" Visibility="Collapsed"/>
-                        <TextBlock Text="${scriptInstallerTitle}" FontSize="18" FontWeight="Light" Foreground="${eColorTitle}" TextWrapping="Wrap" VerticalAlignment="Center"/>
+            <Grid Grid.Row="1" Margin="28,12,28,16" Background="Transparent">
+                <Grid.RowDefinitions>
+                    <RowDefinition Height="Auto"/>
+                    <RowDefinition Height="*"/>
+                    <RowDefinition Height="Auto"/>
+                </Grid.RowDefinitions>
+
+                <Grid Grid.Row="0" VerticalAlignment="Top">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="*"/>
+                        <ColumnDefinition Width="Auto"/>
+                    </Grid.ColumnDefinitions>
+                    <StackPanel Grid.Column="0" Margin="0,0,10,0">
+                        <Grid Margin="0,0,0,3">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="Auto"/>
+                                <ColumnDefinition Width="*"/>
+                            </Grid.ColumnDefinitions>
+                            <Image Name="WindowIconImage" Grid.Column="0" Width="20" Height="20" Margin="0,0,6,0" VerticalAlignment="Center" Visibility="Collapsed"/>
+                            <TextBlock Grid.Column="1" Text="${scriptInstallerTitle}" FontSize="17" LineHeight="21" MaxHeight="44" FontWeight="Light" Foreground="${eColorTitle}" TextWrapping="Wrap" TextTrimming="CharacterEllipsis" VerticalAlignment="Center"/>
+                        </Grid>
+                        <StackPanel Orientation="Horizontal" Margin="0,0,0,1">
+                            <TextBlock Text="${t.scriptAuthor} " FontSize="11.5" Foreground="${eColorSecondary}"/>
+                            <TextBlock Name="AuthorLink" Text="${eAuthor}" FontSize="11.5" Foreground="${eColorLink}" TextDecorations="Underline" Cursor="Hand"/>
+                        </StackPanel>
+                        <TextBlock Text="${t.scriptForGameVersion} ${eGameVersion}" FontSize="11.5" Foreground="${eColorSecondary}" Margin="0,0,0,2"/>
+                        <TextBlock Name="WebLink" Text="${t.scriptTranslationPage}" TextDecorations="Underline" Foreground="${eColorLink}" FontSize="11.5" Cursor="Hand"/>
+                        <StackPanel Orientation="Horizontal" Margin="0,3,0,0">
+                            <TextBlock Name="SupportLink" Text="${eSupportText}" TextDecorations="Underline" Foreground="${eColorLink}" FontSize="11" Margin="0,0,10,0" Cursor="Hand"/>
+                            <TextBlock Name="ChangelogLink" Text="${t.scriptShowNews}" TextDecorations="Underline" Foreground="${eColorLink}" FontSize="11" Cursor="Hand"/>
+                        </StackPanel>
                     </StackPanel>
-                    <StackPanel Orientation="Horizontal" Margin="0,0,0,2">
-                        <TextBlock Text="${t.scriptAuthor} " FontSize="12" Foreground="${eColorSecondary}"/>
-                        <TextBlock Name="AuthorLink" Text="${eAuthor}" FontSize="12" Foreground="${eColorLink}" TextDecorations="Underline" Cursor="Hand"/>
+                    <StackPanel Grid.Column="1" VerticalAlignment="Top" HorizontalAlignment="Right" MaxWidth="200">
+                        <Border Background="${accentHover}" BorderBrush="${eColorAccent}" BorderThickness="1" CornerRadius="4" Padding="8,3" Margin="0,0,0,4" HorizontalAlignment="Right">
+                            <TextBlock Text="${eTranVersion}" FontSize="10" Foreground="${eColorBadge}" HorizontalAlignment="Center"/>
+                        </Border>
+                        <WrapPanel HorizontalAlignment="Right" FlowDirection="RightToLeft" MaxWidth="200">
+                            ${orderedActivePlatforms.includes('steam') ? '<Border FlowDirection="LeftToRight" Background="#1A2B3C" BorderBrush="#2A475E" BorderThickness="1" CornerRadius="4" Padding="5,2" Margin="3,0,0,3"><TextBlock Text="STEAM" FontSize="8" FontWeight="Bold" Foreground="#66C0F4" HorizontalAlignment="Center"/></Border>' : ''}
+                            ${orderedActivePlatforms.includes('xbox') ? '<Border FlowDirection="LeftToRight" Background="#107C10" BorderBrush="#0A5B0A" BorderThickness="1" CornerRadius="4" Padding="5,2" Margin="3,0,0,3"><TextBlock Text="XBOX / PASS" FontSize="8" FontWeight="Bold" Foreground="#FFFFFF" HorizontalAlignment="Center"/></Border>' : ''}
+                            ${orderedActivePlatforms.includes('ubisoft') ? '<Border FlowDirection="LeftToRight" Background="#0070ff" BorderBrush="#0080ff" BorderThickness="1" CornerRadius="4" Padding="5,2" Margin="3,0,0,3"><TextBlock Text="UBISOFT" FontSize="8" FontWeight="Bold" Foreground="#FFFFFF" HorizontalAlignment="Center"/></Border>' : ''}
+                            ${orderedActivePlatforms.includes('epic') ? '<Border FlowDirection="LeftToRight" Background="#2a2a2a" BorderBrush="#3f3f3f" BorderThickness="1" CornerRadius="4" Padding="5,2" Margin="3,0,0,3"><TextBlock Text="EPIC" FontSize="8" FontWeight="Bold" Foreground="#FFFFFF" HorizontalAlignment="Center"/></Border>' : ''}
+                            ${orderedActivePlatforms.includes('gog') ? '<Border FlowDirection="LeftToRight" Background="#5c2f82" BorderBrush="#743b9c" BorderThickness="1" CornerRadius="4" Padding="5,2" Margin="3,0,0,3"><TextBlock Text="GOG" FontSize="8" FontWeight="Bold" Foreground="#FFFFFF" HorizontalAlignment="Center"/></Border>' : ''}
+                            ${orderedActivePlatforms.includes('ea') ? '<Border FlowDirection="LeftToRight" Background="#ff4747" BorderBrush="#ff6b6b" BorderThickness="1" CornerRadius="4" Padding="5,2" Margin="3,0,0,3"><TextBlock Text="EA" FontSize="8" FontWeight="Bold" Foreground="#FFFFFF" HorizontalAlignment="Center"/></Border>' : ''}
+                            ${useNoobTool ? '<Border FlowDirection="LeftToRight" Background="#4A154B" BorderBrush="#8A258C" BorderThickness="1" CornerRadius="4" Padding="6,2" Margin="3,0,0,3"><TextBlock Text="Text Tool" FontSize="8" FontWeight="Bold" Foreground="#FFFFFF" HorizontalAlignment="Center"/></Border>' : ''}
+                        </WrapPanel>
                     </StackPanel>
-                    <TextBlock Text="${t.scriptForGameVersion} ${eGameVersion}" FontSize="12" Foreground="${eColorSecondary}" Margin="0,0,0,4"/>
-                    <TextBlock Name="WebLink" Text="${t.scriptTranslationPage}" TextDecorations="Underline" Foreground="${eColorLink}" FontSize="12" Cursor="Hand"/>
-                    <StackPanel Orientation="Horizontal" Margin="0,4,0,0">
-                        <TextBlock Name="SupportLink" Text="${eSupportText}" TextDecorations="Underline" Foreground="${eColorLink}" FontSize="11" Margin="0,0,10,0" Cursor="Hand"/>
-                        <TextBlock Name="ChangelogLink" Text="${t.scriptShowNews}" TextDecorations="Underline" Foreground="${eColorLink}" FontSize="11" Cursor="Hand"/>
-                    </StackPanel>
+                </Grid>
+
+                <StackPanel Grid.Row="1" VerticalAlignment="Center" Margin="0,6,0,6">
+                    <Grid Margin="0,0,0,4">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="Auto"/>
+                            <ColumnDefinition Width="*"/>
+                        </Grid.ColumnDefinitions>
+                        <TextBlock Grid.Column="0" Text="${t.scriptGamePath}" FontSize="12" Foreground="${eColorSecondary}"/>
+                        <TextBlock Grid.Column="1" Text="(${t.scriptValidation}: ${eValidationDisplay})" FontSize="10" Foreground="#4A5A40" Margin="8,2,0,0" FontStyle="Italic" TextTrimming="CharacterEllipsis"/>
+                    </Grid>
+                    <Grid>
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*"/>
+                            <ColumnDefinition Width="Auto"/>
+                        </Grid.ColumnDefinitions>
+                        <TextBox Name="PathTextBox" Grid.Column="0" Height="32" FontSize="12" VerticalContentAlignment="Center" Background="${eColorSurface}" Foreground="${eColorMain}" BorderBrush="${accentHover}" BorderThickness="1" Padding="8,0,8,0"/>
+                        <Button Name="BrowseButton" Content="${t.scriptBrowse}" Grid.Column="1" Width="100" Margin="10,0,0,0" Background="${accentHover}" Foreground="${eColorButton}" BorderThickness="0" Cursor="Hand" FontSize="11" Height="32"/>
+                    </Grid>
                 </StackPanel>
-                <StackPanel Grid.Column="1" VerticalAlignment="Top" HorizontalAlignment="Right">
-                    <Border Background="${accentHover}" BorderBrush="${eColorAccent}" BorderThickness="1" CornerRadius="4" Padding="8,4" Margin="0,0,0,4" HorizontalAlignment="Right">
-                        <TextBlock Text="${eTranVersion}" FontSize="10" Foreground="${eColorBadge}" HorizontalAlignment="Center"/>
-                    </Border>
-                    <WrapPanel HorizontalAlignment="Right" MaxWidth="170">
-                        ${orderedActivePlatforms.includes('steam') ? '<Border Background="#1A2B3C" BorderBrush="#2A475E" BorderThickness="1" CornerRadius="4" Padding="6,3" Margin="2,0,0,3"><TextBlock Text="STEAM" FontSize="8" FontWeight="Bold" Foreground="#66C0F4" HorizontalAlignment="Center"/></Border>' : ''}
-                        ${orderedActivePlatforms.includes('xbox') ? '<Border Background="#107C10" BorderBrush="#0A5B0A" BorderThickness="1" CornerRadius="4" Padding="6,3" Margin="2,0,0,3"><TextBlock Text="XBOX / PASS" FontSize="8" FontWeight="Bold" Foreground="#FFFFFF" HorizontalAlignment="Center"/></Border>' : ''}
-                        ${orderedActivePlatforms.includes('ubisoft') ? '<Border Background="#0070ff" BorderBrush="#0080ff" BorderThickness="1" CornerRadius="4" Padding="6,3" Margin="2,0,0,3"><TextBlock Text="UBISOFT" FontSize="8" FontWeight="Bold" Foreground="#FFFFFF" HorizontalAlignment="Center"/></Border>' : ''}
-                        ${orderedActivePlatforms.includes('epic') ? '<Border Background="#2a2a2a" BorderBrush="#3f3f3f" BorderThickness="1" CornerRadius="4" Padding="6,3" Margin="2,0,0,3"><TextBlock Text="EPIC" FontSize="8" FontWeight="Bold" Foreground="#FFFFFF" HorizontalAlignment="Center"/></Border>' : ''}
-                        ${orderedActivePlatforms.includes('gog') ? '<Border Background="#5c2f82" BorderBrush="#743b9c" BorderThickness="1" CornerRadius="4" Padding="6,3" Margin="2,0,0,3"><TextBlock Text="GOG" FontSize="8" FontWeight="Bold" Foreground="#FFFFFF" HorizontalAlignment="Center"/></Border>' : ''}
-                        ${orderedActivePlatforms.includes('ea') ? '<Border Background="#ff4747" BorderBrush="#ff6b6b" BorderThickness="1" CornerRadius="4" Padding="6,3" Margin="2,0,0,3"><TextBlock Text="EA" FontSize="8" FontWeight="Bold" Foreground="#FFFFFF" HorizontalAlignment="Center"/></Border>' : ''}
-                    </WrapPanel>
-                    ${useNoobTool ? '<Border Background="#4A154B" BorderBrush="#8A258C" BorderThickness="1" CornerRadius="4" Padding="8,3" Margin="0,2,0,0" HorizontalAlignment="Right"><TextBlock Text="Text Tool" FontSize="8" FontWeight="Bold" Foreground="#FFFFFF" HorizontalAlignment="Center"/></Border>' : ''}
-                </StackPanel>
-            </Grid>
-            
-            <StackPanel Orientation="Horizontal" Margin="0,0,0,5">
-                <TextBlock Text="${t.scriptGamePath}" FontSize="12" Foreground="${eColorSecondary}"/>
-                <TextBlock Text="(${t.scriptValidation}: ${eValidationDisplay})" FontSize="10" Foreground="#4A5A40" Margin="8,2,0,0" FontStyle="Italic" MaxWidth="360" TextTrimming="CharacterEllipsis"/>
-            </StackPanel>
-            <Grid>
-                <Grid.ColumnDefinitions>
-                    <ColumnDefinition Width="*"/>
-                    <ColumnDefinition Width="Auto"/>
-                </Grid.ColumnDefinitions>
-                <TextBox Name="PathTextBox" Grid.Column="0" Height="32" FontSize="12" VerticalContentAlignment="Center" Background="${eColorSurface}" Foreground="${eColorMain}" BorderBrush="${accentHover}" BorderThickness="1" Padding="8,0,8,0"/>
-                <Button Name="BrowseButton" Content="${t.scriptBrowse}" Grid.Column="1" Width="100" Margin="10,0,0,0" Background="${accentHover}" Foreground="${eColorButton}" BorderThickness="0" Cursor="Hand" FontSize="11" Height="32"/>
-            </Grid>
-            
-            <Grid Margin="0,20,0,5">
-                <StackPanel Orientation="Horizontal" HorizontalAlignment="Left">
-                    <TextBlock Name="StatusText" Text="${t.scriptReady}" Foreground="${eColorStatus}" FontSize="10" TextWrapping="NoWrap"/>
-                    <TextBlock Name="VerifiedIcon" Text="✔ Verified" Foreground="#4ade80" FontSize="10" Margin="5,0,0,0" Visibility="Collapsed" FontWeight="Bold"/>
-                </StackPanel>
-                <TextBlock Name="ProgressPercent" Text="0%" Foreground="${eColorStatus}" FontSize="10" HorizontalAlignment="Right"/>
-            </Grid>
-            <ProgressBar Name="InstallProgress" Height="10" Minimum="0" Maximum="100" Background="${eColorSurface}" Foreground="${eColorAccent}" BorderThickness="0" Margin="0,0,0,18" IsIndeterminate="False"/>
-            
-            <Grid>
-                <Grid.ColumnDefinitions>
-                    <ColumnDefinition Width="Auto"/>
-                    <ColumnDefinition Width="*"/>
-                </Grid.ColumnDefinitions>
-                ${showBrandLogo && brandLogoPlacement === 'bottom-left' ? `<Image Name="BrandLogoImage" Grid.Column="0" Height="${Math.max(24, Math.min(72, Math.round(brandLogoSize)))}" MaxWidth="114" Stretch="Uniform" HorizontalAlignment="Left" VerticalAlignment="Center" Margin="0,0,10,0" Opacity="${(Math.max(25, Math.min(100, brandLogoOpacity)) / 100).toFixed(2)}" Cursor="Hand" RenderOptions.BitmapScalingMode="HighQuality" ToolTip="${eAuthor}"><Image.Effect><DropShadowEffect Color="#FF000000" Direction="270" ShadowDepth="2" BlurRadius="10" Opacity="0.55"/></Image.Effect></Image>` : ''}
-                <StackPanel Grid.Column="1" Orientation="Horizontal" HorizontalAlignment="Right" VerticalAlignment="Center">
-                    <Button Name="UninstallButton" Content="${t.scriptUninstall}" Width="100" Height="32" Margin="0,0,10,0" Background="#993333" Foreground="${eColorButton}" BorderThickness="0" FontSize="12" FontWeight="Bold" Cursor="Hand" Visibility="Collapsed"/>
-                    <Button Name="CloseButton" Content="${t.scriptClose}" Width="100" Height="32" Margin="0,0,10,0" Background="${accentHover}" Foreground="${eColorButton}" BorderThickness="0" FontSize="12" Cursor="Hand"/>
-                    <Button Name="InstallButton" Content="${t.scriptInstall}" Width="140" Height="32" Background="${eColorAccent}" Foreground="${eColorButtonPrimary}" BorderThickness="0" FontSize="12" FontWeight="Bold" Cursor="Hand"/>
+
+                <StackPanel Grid.Row="2" VerticalAlignment="Bottom">
+                    <Grid Margin="0,0,0,5">
+                        <StackPanel Orientation="Horizontal" HorizontalAlignment="Left">
+                            <TextBlock Name="StatusText" Text="${t.scriptReady}" Foreground="${eColorStatus}" FontSize="10" TextWrapping="NoWrap"/>
+                            <TextBlock Name="VerifiedIcon" Text="✔ Verified" Foreground="#4ade80" FontSize="10" Margin="5,0,0,0" Visibility="Collapsed" FontWeight="Bold"/>
+                        </StackPanel>
+                        <TextBlock Name="ProgressPercent" Text="0%" Foreground="${eColorStatus}" FontSize="10" HorizontalAlignment="Right"/>
+                    </Grid>
+                    <ProgressBar Name="InstallProgress" Height="10" Minimum="0" Maximum="100" Background="${eColorSurface}" Foreground="${eColorAccent}" BorderThickness="0" Margin="0,0,0,12" IsIndeterminate="False"/>
+
+                    <Grid MinHeight="34">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="Auto"/>
+                            <ColumnDefinition Width="*"/>
+                        </Grid.ColumnDefinitions>
+                        ${showBrandLogo && brandLogoPlacement === 'bottom-left' ? `<Image Name="BrandLogoImage" Grid.Column="0" Height="${Math.min(34, Math.max(24, Math.round(brandLogoSize)))}" MaxWidth="112" Stretch="Uniform" HorizontalAlignment="Left" VerticalAlignment="Center" Margin="0,0,10,0" Opacity="${(Math.max(25, Math.min(100, brandLogoOpacity)) / 100).toFixed(2)}" Cursor="Hand" RenderOptions.BitmapScalingMode="HighQuality" ToolTip="${eAuthor}"><Image.Effect><DropShadowEffect Color="#FF000000" Direction="270" ShadowDepth="2" BlurRadius="10" Opacity="0.55"/></Image.Effect></Image>` : ''}
+                        <StackPanel Grid.Column="1" Orientation="Horizontal" HorizontalAlignment="Right" VerticalAlignment="Center">
+                            <Button Name="UninstallButton" Content="${t.scriptUninstall}" MinWidth="96" Padding="10,0" Height="32" Margin="0,0,10,0" Background="#993333" Foreground="${eColorButton}" BorderThickness="0" FontSize="12" FontWeight="Bold" Cursor="Hand" Visibility="Collapsed"/>
+                            <Button Name="CloseButton" Content="${t.scriptClose}" MinWidth="96" Padding="10,0" Height="32" Margin="0,0,10,0" Background="${accentHover}" Foreground="${eColorButton}" BorderThickness="0" FontSize="12" Cursor="Hand"/>
+                            <Button Name="InstallButton" Content="${t.scriptInstall}" MinWidth="140" Padding="14,0" Height="32" Background="${eColorAccent}" Foreground="${eColorButtonPrimary}" BorderThickness="0" FontSize="12" FontWeight="Bold" Cursor="Hand"/>
+                        </StackPanel>
+                    </Grid>
                 </StackPanel>
             </Grid>
-        </StackPanel>
 
         <Grid Name="QrOverlay" Visibility="Collapsed" Background="#CC000000" Grid.Row="0" Grid.RowSpan="2" Panel.ZIndex="100">
             <Border Background="${eColorSurface}" BorderBrush="${eColorAccent}" BorderThickness="1" CornerRadius="8" Margin="40" Padding="20" HorizontalAlignment="Center" VerticalAlignment="Center">
@@ -5726,11 +5744,11 @@ if %ERRORLEVEL% neq 0 (
                   </div>
                   
                   {/* Content */}
-                  <div className="flex-1 px-6 py-5 lg:px-[30px] lg:py-[20px] flex flex-col z-20 relative bg-transparent">
-                    <div className="flex justify-between items-start mb-3 lg:mb-4">
-                      <div className="space-y-1 overflow-hidden pr-2">
-                        <h4 className="text-base lg:text-lg font-light truncate w-full" style={{ color: colorTextTitle }}>Inštalácia Prekladu: {gameName || 'Nová Hra'}</h4>
-                        <p className="text-[11px] lg:text-xs truncate w-full flex gap-1" style={{ color: textColorSecondary }}>
+                  <div className="flex-1 min-h-0 px-6 py-3 lg:px-[28px] lg:py-[14px] flex flex-col justify-between z-20 relative bg-transparent">
+                    <div className="flex justify-between items-start gap-2.5">
+                      <div className="space-y-0.5 min-w-0 flex-1">
+                        <h4 className="text-[15px] lg:text-[17px] leading-[21px] font-light line-clamp-2 w-full" style={{ color: colorTextTitle }}>Inštalácia Prekladu: {gameName || 'Nová Hra'}</h4>
+                        <p className="text-[11px] lg:text-[11.5px] truncate w-full flex gap-1" style={{ color: textColorSecondary }}>
                           <span>Autor:</span>
                           {authorLink ? (
                             <a href={authorLink} target="_blank" rel="noopener noreferrer" className="underline hover:opacity-80 truncate" style={{ color: colorTextLink }}>
@@ -5740,11 +5758,11 @@ if %ERRORLEVEL% neq 0 (
                             <span className="truncate" style={{ color: textColorMain }}>{author || 'Flego'}</span>
                           )}
                         </p>
-                        <p className="text-[11px] lg:text-xs truncate w-full" style={{ color: textColorSecondary }}>Pre verziu hry: {gameVersion}</p>
-                        <a href={translationLink} target="_blank" rel="noopener noreferrer" className="text-[11px] lg:text-xs underline inline-block mt-1 truncate max-w-full hover:opacity-80 transition-opacity" style={{ color: colorTextLink }}>
+                        <p className="text-[11px] lg:text-[11.5px] truncate w-full" style={{ color: textColorSecondary }}>Pre verziu hry: {gameVersion}</p>
+                        <a href={translationLink} target="_blank" rel="noopener noreferrer" className="text-[11px] lg:text-[11.5px] underline inline-block truncate max-w-full hover:opacity-80 transition-opacity" style={{ color: colorTextLink }}>
                           {t.previewTranslationHelp}
                         </a>
-                        <div className="flex flex-row items-center gap-3 mt-1 overflow-hidden w-full">
+                        <div className="flex flex-row items-center gap-3 pt-0.5 overflow-hidden w-full">
                           {supportText && qrCodePreview && (
                             <button 
                               onClick={() => setShowSupportQrMockup(true)}
@@ -5765,35 +5783,35 @@ if %ERRORLEVEL% neq 0 (
                           )}
                         </div>
                       </div>
-                      <div className="text-right shrink-0 flex flex-col items-end gap-1.5 max-w-[190px]">
-                        <span className="text-[9px] lg:text-[10px] px-2 py-1 rounded border" style={{ color: colorTextBadge, backgroundColor: `${colorAccent}4C`, borderColor: colorAccent }}>{translationVersion || 'v1.0.0'}</span>
+                      <div className="text-right shrink-0 flex flex-col items-end gap-1 max-w-[200px]">
+                        <span className="text-[9px] lg:text-[10px] px-2 py-0.5 rounded border" style={{ color: colorTextBadge, backgroundColor: `${colorAccent}4C`, borderColor: colorAccent }}>{translationVersion || 'v1.0.0'}</span>
                         <div className="flex flex-wrap justify-end gap-1">
                           {selectedPlatforms.includes('steam') && (
-                            <span className="text-[8px] lg:text-[9px] px-2 py-0.5 rounded border font-bold bg-[#1A2B3C] text-[#66C0F4] border-[#2A475E]">STEAM</span>
+                            <span className="text-[8px] px-1.5 py-0.5 rounded border font-bold bg-[#1A2B3C] text-[#66C0F4] border-[#2A475E] whitespace-nowrap">STEAM</span>
                           )}
                           {selectedPlatforms.includes('xbox') && (
-                            <span className="text-[8px] lg:text-[9px] px-2 py-0.5 rounded border font-bold bg-[#107C10] text-white border-[#0A5B0A]">XBOX</span>
+                            <span className="text-[8px] px-1.5 py-0.5 rounded border font-bold bg-[#107C10] text-white border-[#0A5B0A] whitespace-nowrap">XBOX / PASS</span>
                           )}
                           {selectedPlatforms.includes('ubisoft') && (
-                            <span className="text-[8px] lg:text-[9px] px-2 py-0.5 rounded border font-bold bg-[#0070ff] text-white border-[#0080ff]">UBISOFT</span>
+                            <span className="text-[8px] px-1.5 py-0.5 rounded border font-bold bg-[#0070ff] text-white border-[#0080ff] whitespace-nowrap">UBISOFT</span>
                           )}
                           {selectedPlatforms.includes('epic') && (
-                            <span className="text-[8px] lg:text-[9px] px-2 py-0.5 rounded border font-bold bg-[#2a2a2a] text-white border-[#3f3f3f]">EPIC</span>
+                            <span className="text-[8px] px-1.5 py-0.5 rounded border font-bold bg-[#2a2a2a] text-white border-[#3f3f3f] whitespace-nowrap">EPIC</span>
                           )}
                           {selectedPlatforms.includes('gog') && (
-                            <span className="text-[8px] lg:text-[9px] px-2 py-0.5 rounded border font-bold bg-[#5c2f82] text-white border-[#743b9c]">GOG</span>
+                            <span className="text-[8px] px-1.5 py-0.5 rounded border font-bold bg-[#5c2f82] text-white border-[#743b9c] whitespace-nowrap">GOG</span>
                           )}
                           {selectedPlatforms.includes('ea') && (
-                            <span className="text-[8px] lg:text-[9px] px-2 py-0.5 rounded border font-bold bg-[#ff4747] text-white border-[#ff6b6b]">EA</span>
+                            <span className="text-[8px] px-1.5 py-0.5 rounded border font-bold bg-[#ff4747] text-white border-[#ff6b6b] whitespace-nowrap">EA</span>
                           )}
                           {useNoobTool && (
-                            <span className="text-[8px] lg:text-[9px] px-2 py-0.5 rounded border font-bold bg-[#4A154B] text-white border-[#8A258C]">Text Tool</span>
+                            <span className="text-[8px] px-1.5 py-0.5 rounded border font-bold bg-[#4A154B] text-white border-[#8A258C] whitespace-nowrap">Text Tool</span>
                           )}
                         </div>
                       </div>
                     </div>
                     
-                    <div className="my-1 lg:my-2">
+                    <div className="my-1">
                       <div className="flex items-baseline gap-2 mb-1">
                         <p className="text-[11px] lg:text-xs" style={{ color: textColorSecondary }}>{t.previewGamePath}</p>
                         <span className="text-[10px] text-[#4A5A40] italic truncate flex-1">
@@ -5830,8 +5848,8 @@ if %ERRORLEVEL% neq 0 (
                       </div>
                     </div>
                     
-                    <div className="mt-auto space-y-3 lg:space-y-[15px]">
-                      <div className="space-y-[6px]">
+                    <div className="space-y-2.5 lg:space-y-3">
+                      <div className="space-y-[5px]">
                         <div className="flex justify-between text-[9px] lg:text-[10px]" style={{ color: colorTextStatus }}>
                           <span className="flex items-center gap-1.5">
                             <span>
@@ -5867,7 +5885,7 @@ if %ERRORLEVEL% neq 0 (
                           isActive={isSimulatingInstall || previewStep === 2}
                         />
                       </div>
-                      <div className="flex items-center justify-between gap-2 pb-1 lg:pb-0">
+                      <div className="flex items-center justify-between gap-2 min-h-[34px]">
                         <div className="flex items-center shrink-0">
                           {showBrandLogo && brandLogoPlacement === 'bottom-left' && (
                             <a
@@ -5883,8 +5901,8 @@ if %ERRORLEVEL% neq 0 (
                                 src={brandLogoPreview || DEFAULT_BRAND_LOGO_URL}
                                 alt={author || 'Logo autora'}
                                 referrerPolicy="no-referrer"
-                                className="object-contain max-w-[114px] drop-shadow-[0_2px_8px_rgba(0,0,0,0.6)]"
-                                style={{ height: `${brandLogoSize}px` }}
+                                className="object-contain max-w-[112px] max-h-[34px] drop-shadow-[0_2px_8px_rgba(0,0,0,0.6)]"
+                                style={{ height: `${Math.min(34, brandLogoSize)}px` }}
                               />
                             </a>
                           )}
