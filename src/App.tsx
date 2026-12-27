@@ -1524,24 +1524,35 @@ try {
         WindowStyle="None"
         AllowsTransparency="True"
         Background="Transparent"
-        ResizeMode="NoResize">
+        ResizeMode="NoResize"
+        UseLayoutRounding="True"
+        SnapsToDevicePixels="True"
+        TextOptions.TextFormattingMode="Display"
+        TextOptions.TextRenderingMode="ClearType"
+        RenderOptions.BitmapScalingMode="HighQuality">
     <Window.Resources>
         <Style TargetType="Button">
             <Setter Property="Background" Value="Transparent"/>
+            <Setter Property="SnapsToDevicePixels" Value="True"/>
+            <Setter Property="UseLayoutRounding" Value="True"/>
             <Setter Property="Template">
                 <Setter.Value>
                     <ControlTemplate TargetType="Button">
-                        <Border Name="border" Background="{TemplateBinding Background}" BorderBrush="{TemplateBinding BorderBrush}" BorderThickness="{TemplateBinding BorderThickness}" CornerRadius="5" ClipToBounds="True">
-                            <Grid>
-                                ${activeEffects.glassmorphismBlur ? `<Border Height="14" VerticalAlignment="Top" IsHitTestVisible="False">
+                        <Grid x:Name="BtnRoot" SnapsToDevicePixels="True">
+                            <Border x:Name="border" Background="{TemplateBinding Background}" BorderBrush="{TemplateBinding BorderBrush}" BorderThickness="{TemplateBinding BorderThickness}" CornerRadius="6" SnapsToDevicePixels="True"/>
+                            <Grid x:Name="BtnFxHost" ClipToBounds="True" IsHitTestVisible="False">
+                                <Border Height="${activeEffects.glassmorphismBlur ? '12' : '9'}" VerticalAlignment="Top" CornerRadius="6,6,0,0">
                                     <Border.Background>
                                         <LinearGradientBrush StartPoint="0,0" EndPoint="0,1">
-                                            <GradientStop Color="#2BFFFFFF" Offset="0.0"/>
+                                            <GradientStop Color="${activeEffects.glassmorphismBlur ? '#24FFFFFF' : '#14FFFFFF'}" Offset="0.0"/>
                                             <GradientStop Color="#00FFFFFF" Offset="1.0"/>
                                         </LinearGradientBrush>
                                     </Border.Background>
-                                </Border>` : ''}
-                                ${activeEffects.hoverGlowShimmer ? `<Rectangle x:Name="BtnSheen" Width="72" HorizontalAlignment="Left" IsHitTestVisible="False" Opacity="0" RenderTransformOrigin="0.5,0.5">
+                                </Border>
+                                <Border x:Name="BtnBottomBevel" Height="2" VerticalAlignment="Bottom" CornerRadius="0,0,6,6" Background="#30000000"/>
+                                <Border x:Name="BtnHoverGlow" CornerRadius="6" Background="#FFFFFFFF" Opacity="0"/>
+                                <Border x:Name="BtnPressedLayer" CornerRadius="6" Background="#FF000000" Opacity="0"/>
+                                ${activeEffects.hoverGlowShimmer ? `<Rectangle x:Name="BtnSheen" Width="76" HorizontalAlignment="Left" Opacity="0" RenderTransformOrigin="0.5,0.5">
                                     <Rectangle.Fill>
                                         <LinearGradientBrush StartPoint="0,0" EndPoint="1,0">
                                             <GradientStop Color="#00FFFFFF" Offset="0.0"/>
@@ -1552,34 +1563,98 @@ try {
                                     <Rectangle.RenderTransform>
                                         <TransformGroup>
                                             <SkewTransform AngleX="-22"/>
-                                            <TranslateTransform x:Name="BtnSheenTx" X="-90"/>
+                                            <TranslateTransform x:Name="BtnSheenTx" X="-95"/>
                                         </TransformGroup>
                                     </Rectangle.RenderTransform>
                                 </Rectangle>` : ''}
-                                <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center" Margin="{TemplateBinding Padding}"/>
+                                <Border x:Name="BtnHoverRim" CornerRadius="6" BorderBrush="#99FFFFFF" BorderThickness="1" Opacity="0.14"/>
                             </Grid>
-                        </Border>
+                            <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center" Margin="{TemplateBinding Padding}" RecognizesAccessKey="True"/>
+                        </Grid>
                         <ControlTemplate.Triggers>
                             <Trigger Property="IsMouseOver" Value="True">
-                                <Setter TargetName="border" Property="Opacity" Value="0.94"/>
-                                ${activeEffects.hoverGlowShimmer ? `<Trigger.EnterActions>
+                                <Trigger.EnterActions>
                                     <BeginStoryboard>
                                         <Storyboard>
-                                            <DoubleAnimation Storyboard.TargetName="BtnSheenTx" Storyboard.TargetProperty="X" From="-90" To="220" Duration="0:0:0.55">
+                                            <DoubleAnimation Storyboard.TargetName="BtnHoverGlow" Storyboard.TargetProperty="Opacity" To="0.12" Duration="0:0:0.17">
                                                 <DoubleAnimation.EasingFunction>
                                                     <CubicEase EasingMode="EaseOut"/>
                                                 </DoubleAnimation.EasingFunction>
                                             </DoubleAnimation>
-                                            <DoubleAnimation Storyboard.TargetName="BtnSheen" Storyboard.TargetProperty="Opacity" From="0.95" To="0.0" Duration="0:0:0.55"/>
+                                            <DoubleAnimation Storyboard.TargetName="BtnHoverRim" Storyboard.TargetProperty="Opacity" To="0.52" Duration="0:0:0.17">
+                                                <DoubleAnimation.EasingFunction>
+                                                    <CubicEase EasingMode="EaseOut"/>
+                                                </DoubleAnimation.EasingFunction>
+                                            </DoubleAnimation>${activeEffects.hoverGlowShimmer ? `
+                                            <DoubleAnimation Storyboard.TargetName="BtnSheenTx" Storyboard.TargetProperty="X" From="-95" To="230" Duration="0:0:0.56">
+                                                <DoubleAnimation.EasingFunction>
+                                                    <CubicEase EasingMode="EaseOut"/>
+                                                </DoubleAnimation.EasingFunction>
+                                            </DoubleAnimation>
+                                            <DoubleAnimation Storyboard.TargetName="BtnSheen" Storyboard.TargetProperty="Opacity" From="0.92" To="0.0" Duration="0:0:0.56"/>` : ''}
                                         </Storyboard>
                                     </BeginStoryboard>
-                                </Trigger.EnterActions>` : ''}
+                                </Trigger.EnterActions>
+                                <Trigger.ExitActions>
+                                    <BeginStoryboard>
+                                        <Storyboard>
+                                            <DoubleAnimation Storyboard.TargetName="BtnHoverGlow" Storyboard.TargetProperty="Opacity" To="0.0" Duration="0:0:0.20">
+                                                <DoubleAnimation.EasingFunction>
+                                                    <CubicEase EasingMode="EaseOut"/>
+                                                </DoubleAnimation.EasingFunction>
+                                            </DoubleAnimation>
+                                            <DoubleAnimation Storyboard.TargetName="BtnHoverRim" Storyboard.TargetProperty="Opacity" To="0.14" Duration="0:0:0.20">
+                                                <DoubleAnimation.EasingFunction>
+                                                    <CubicEase EasingMode="EaseOut"/>
+                                                </DoubleAnimation.EasingFunction>
+                                            </DoubleAnimation>
+                                        </Storyboard>
+                                    </BeginStoryboard>
+                                </Trigger.ExitActions>
                             </Trigger>
                             <Trigger Property="IsPressed" Value="True">
-                                <Setter TargetName="border" Property="Opacity" Value="0.72"/>
+                                <Trigger.EnterActions>
+                                    <BeginStoryboard>
+                                        <Storyboard>
+                                            <DoubleAnimation Storyboard.TargetName="BtnPressedLayer" Storyboard.TargetProperty="Opacity" To="0.16" Duration="0:0:0.06"/>
+                                            <DoubleAnimation Storyboard.TargetName="BtnBottomBevel" Storyboard.TargetProperty="Opacity" To="0.15" Duration="0:0:0.06"/>
+                                        </Storyboard>
+                                    </BeginStoryboard>
+                                </Trigger.EnterActions>
+                                <Trigger.ExitActions>
+                                    <BeginStoryboard>
+                                        <Storyboard>
+                                            <DoubleAnimation Storyboard.TargetName="BtnPressedLayer" Storyboard.TargetProperty="Opacity" To="0.0" Duration="0:0:0.12"/>
+                                            <DoubleAnimation Storyboard.TargetName="BtnBottomBevel" Storyboard.TargetProperty="Opacity" To="1.0" Duration="0:0:0.12"/>
+                                        </Storyboard>
+                                    </BeginStoryboard>
+                                </Trigger.ExitActions>
                             </Trigger>
                             <Trigger Property="IsEnabled" Value="False">
-                                <Setter TargetName="border" Property="Opacity" Value="0.4"/>
+                                <Setter TargetName="BtnRoot" Property="Opacity" Value="0.42"/>
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+
+        <Style TargetType="TextBox">
+            <Setter Property="CaretBrush" Value="${eColorMain}"/>
+            <Setter Property="SelectionBrush" Value="${eColorAccent}"/>
+            <Setter Property="SnapsToDevicePixels" Value="True"/>
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="TextBox">
+                        <Border x:Name="TbBorder" Background="{TemplateBinding Background}" BorderBrush="{TemplateBinding BorderBrush}" BorderThickness="{TemplateBinding BorderThickness}" CornerRadius="6" SnapsToDevicePixels="True">
+                            <ScrollViewer x:Name="PART_ContentHost" Focusable="False" HorizontalScrollBarVisibility="Hidden" VerticalScrollBarVisibility="Hidden" VerticalAlignment="Center" Margin="2,0,2,0"/>
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter TargetName="TbBorder" Property="BorderBrush" Value="${accentMidLight}"/>
+                            </Trigger>
+                            <Trigger Property="IsKeyboardFocused" Value="True">
+                                <Setter TargetName="TbBorder" Property="BorderBrush" Value="${eColorAccent}"/>
                             </Trigger>
                         </ControlTemplate.Triggers>
                     </ControlTemplate>
@@ -1588,14 +1663,15 @@ try {
         </Style>
 
         <Style TargetType="ProgressBar">
+            <Setter Property="SnapsToDevicePixels" Value="True"/>
             <Setter Property="Template">
                 <Setter.Value>
                     <ControlTemplate TargetType="ProgressBar">
-                        <Border x:Name="PART_Track" CornerRadius="5" Background="{TemplateBinding Background}" BorderBrush="${accentTrackBorder}" BorderThickness="1" ClipToBounds="True">
-                            <Grid>
-                                <Border x:Name="PART_Indicator" HorizontalAlignment="Left" CornerRadius="5" ClipToBounds="True">
-                                    <Grid>
-                                        <Border CornerRadius="5">
+                        <Border x:Name="PART_Track" CornerRadius="5" Background="{TemplateBinding Background}" BorderBrush="${accentTrackBorder}" BorderThickness="1" SnapsToDevicePixels="True">
+                            <Grid x:Name="PART_TrackFx" ClipToBounds="True">
+                                <Border x:Name="PART_Indicator" HorizontalAlignment="Left" CornerRadius="4">
+                                    <Grid x:Name="PART_IndicatorFx" ClipToBounds="True">
+                                        <Border CornerRadius="4">
                                             <Border.Background>
                                                 <LinearGradientBrush StartPoint="0,0" EndPoint="1,0">
                                                     <GradientStop Color="${eColorAccent}" Offset="0.0"/>
@@ -1604,17 +1680,17 @@ try {
                                                 </LinearGradientBrush>
                                             </Border.Background>
                                         </Border>
-                                        <Border Height="4" VerticalAlignment="Top" CornerRadius="5,5,0,0" IsHitTestVisible="False">
+                                        <Border Height="4" VerticalAlignment="Top" CornerRadius="4,4,0,0" IsHitTestVisible="False">
                                             <Border.Background>
                                                 <LinearGradientBrush StartPoint="0,0" EndPoint="0,1">
-                                                    <GradientStop Color="#55FFFFFF" Offset="0.0"/>
+                                                    <GradientStop Color="#4CFFFFFF" Offset="0.0"/>
                                                     <GradientStop Color="#06FFFFFF" Offset="1.0"/>
                                                 </LinearGradientBrush>
                                             </Border.Background>
                                         </Border>${progressIndicatorMotionXaml}
                                     </Grid>
                                 </Border>
-                                <Border x:Name="IndeterminateBar" Width="150" HorizontalAlignment="Left" CornerRadius="5" Visibility="Collapsed" IsHitTestVisible="False">
+                                <Border x:Name="IndeterminateBar" Width="150" HorizontalAlignment="Left" CornerRadius="4" Visibility="Collapsed" IsHitTestVisible="False">
                                     <Border.Background>
                                         <LinearGradientBrush StartPoint="0,0" EndPoint="1,0">
                                             <GradientStop Color="#00${accentHex}" Offset="0.0"/>
@@ -1653,32 +1729,33 @@ try {
             </Setter>
         </Style>
     </Window.Resources>
-    <Border Name="MainWindowBorder" CornerRadius="12" Background="${eColorBg}" RenderTransformOrigin="0.5,0.5">
-        <Border.Clip>
-            <RectangleGeometry RadiusX="12" RadiusY="12" Rect="0,0,540,460"/>
-        </Border.Clip>
+    <Border Name="MainWindowBorder" CornerRadius="12" Background="${eColorBg}" RenderTransformOrigin="0.5,0.5" SnapsToDevicePixels="True">
         <Grid>
-            <Grid.RowDefinitions>
-                <RowDefinition Height="140"/>
-                <RowDefinition Height="*"/>
-            </Grid.RowDefinitions>
-            
-            <Border Grid.Row="0" ${fullWindowBackground ? 'Grid.RowSpan="2"' : ''} ClipToBounds="True">
-                <Image Name="BannerImage" Stretch="UniformToFill" HorizontalAlignment="${bannerPosition.x < 33 ? 'Left' : bannerPosition.x > 66 ? 'Right' : 'Center'}" VerticalAlignment="${bannerPosition.y < 33 ? 'Top' : bannerPosition.y > 66 ? 'Bottom' : 'Center'}"/>
-            </Border>
-            <!-- To match the gradient overlay, we can add a rectangle over the image -->
-            <Rectangle Grid.Row="0" ${fullWindowBackground ? 'Grid.RowSpan="2"' : ''}>
-                <Rectangle.Fill>
-                    <LinearGradientBrush StartPoint="0,0" EndPoint="0,1">
-                        <GradientStop Color="#00${bgHex}" Offset="0.0"/>
-                        <GradientStop Color="${fullWindowBackground ? bgSemiTrans : bgSolid}" Offset="${fullWindowBackground ? '0.6' : '1.0'}"/>
-                    </LinearGradientBrush>
-                </Rectangle.Fill>
-            </Rectangle>
+            <Grid>
+                <Grid.Clip>
+                    <RectangleGeometry RadiusX="12" RadiusY="12" Rect="0,0,540,460"/>
+                </Grid.Clip>
+                <Grid.RowDefinitions>
+                    <RowDefinition Height="140"/>
+                    <RowDefinition Height="*"/>
+                </Grid.RowDefinitions>
+                
+                <Border Grid.Row="0" ${fullWindowBackground ? 'Grid.RowSpan="2"' : ''} ClipToBounds="True">
+                    <Image Name="BannerImage" Stretch="UniformToFill" RenderOptions.BitmapScalingMode="HighQuality" HorizontalAlignment="${bannerPosition.x < 33 ? 'Left' : bannerPosition.x > 66 ? 'Right' : 'Center'}" VerticalAlignment="${bannerPosition.y < 33 ? 'Top' : bannerPosition.y > 66 ? 'Bottom' : 'Center'}"/>
+                </Border>
+                <!-- To match the gradient overlay, we can add a rectangle over the image -->
+                <Rectangle Grid.Row="0" ${fullWindowBackground ? 'Grid.RowSpan="2"' : ''} IsHitTestVisible="False">
+                    <Rectangle.Fill>
+                        <LinearGradientBrush StartPoint="0,0" EndPoint="0,1">
+                            <GradientStop Color="#00${bgHex}" Offset="0.0"/>
+                            <GradientStop Color="${fullWindowBackground ? bgSemiTrans : bgSolid}" Offset="${fullWindowBackground ? '0.6' : '1.0'}"/>
+                        </LinearGradientBrush>
+                    </Rectangle.Fill>
+                </Rectangle>
 
-            <Button Name="CloseButtonTop" Content="✕" HorizontalAlignment="Right" VerticalAlignment="Top" Margin="10" Width="30" Height="30" Background="${bgHover}" Foreground="${eColorButton}" BorderThickness="0" FontSize="14" Cursor="Hand" Grid.Row="0"/>
-            ${showBrandLogo && brandLogoPlacement === 'top-left' ? `<Image Name="BrandLogoImage" Height="${Math.max(24, Math.min(72, Math.round(brandLogoSize)))}" MaxWidth="160" Stretch="Uniform" HorizontalAlignment="Left" VerticalAlignment="Top" Margin="16,10,0,0" Opacity="${(Math.max(25, Math.min(100, brandLogoOpacity)) / 100).toFixed(2)}" Cursor="Hand" RenderOptions.BitmapScalingMode="HighQuality" ToolTip="${eAuthor}" Grid.Row="0" Panel.ZIndex="15"><Image.Effect><DropShadowEffect Color="#FF000000" Direction="270" ShadowDepth="2" BlurRadius="10" Opacity="0.55"/></Image.Effect></Image>` : ''}
-            ${showBrandLogo && brandLogoPlacement === 'banner-bottom-right' ? `<Image Name="BrandLogoImage" Height="${Math.max(24, Math.min(72, Math.round(brandLogoSize)))}" MaxWidth="160" Stretch="Uniform" HorizontalAlignment="Right" VerticalAlignment="Bottom" Margin="0,0,18,6" Opacity="${(Math.max(25, Math.min(100, brandLogoOpacity)) / 100).toFixed(2)}" Cursor="Hand" RenderOptions.BitmapScalingMode="HighQuality" ToolTip="${eAuthor}" Grid.Row="0" Panel.ZIndex="15"><Image.Effect><DropShadowEffect Color="#FF000000" Direction="270" ShadowDepth="2" BlurRadius="10" Opacity="0.55"/></Image.Effect></Image>` : ''}
+                <Button Name="CloseButtonTop" Content="✕" HorizontalAlignment="Right" VerticalAlignment="Top" Margin="10" Width="30" Height="30" Padding="0,0,0,1" Background="${bgHover}" Foreground="${eColorButton}" BorderThickness="0" FontSize="13" Cursor="Hand" Grid.Row="0"/>
+                ${showBrandLogo && brandLogoPlacement === 'top-left' ? `<Image Name="BrandLogoImage" Height="${Math.max(24, Math.min(72, Math.round(brandLogoSize)))}" MaxWidth="160" Stretch="Uniform" HorizontalAlignment="Left" VerticalAlignment="Top" Margin="16,10,0,0" Opacity="${(Math.max(25, Math.min(100, brandLogoOpacity)) / 100).toFixed(2)}" Cursor="Hand" RenderOptions.BitmapScalingMode="HighQuality" ToolTip="${eAuthor}" Grid.Row="0" Panel.ZIndex="15"><Image.Effect><DropShadowEffect Color="#FF000000" Direction="270" ShadowDepth="2" BlurRadius="10" Opacity="0.55"/></Image.Effect></Image>` : ''}
+                ${showBrandLogo && brandLogoPlacement === 'banner-bottom-right' ? `<Image Name="BrandLogoImage" Height="${Math.max(24, Math.min(72, Math.round(brandLogoSize)))}" MaxWidth="160" Stretch="Uniform" HorizontalAlignment="Right" VerticalAlignment="Bottom" Margin="0,0,18,6" Opacity="${(Math.max(25, Math.min(100, brandLogoOpacity)) / 100).toFixed(2)}" Cursor="Hand" RenderOptions.BitmapScalingMode="HighQuality" ToolTip="${eAuthor}" Grid.Row="0" Panel.ZIndex="15"><Image.Effect><DropShadowEffect Color="#FF000000" Direction="270" ShadowDepth="2" BlurRadius="10" Opacity="0.55"/></Image.Effect></Image>` : ''}
             
             <Grid Grid.Row="1" Margin="28,12,28,16" Background="Transparent">
                 <Grid.RowDefinitions>
@@ -1840,6 +1917,8 @@ try {
         </Grid>` : ''}
 
             <Canvas Name="ParticleCanvas" Grid.Row="0" Grid.RowSpan="2" IsHitTestVisible="False" Panel.ZIndex="99"/>
+            </Grid>
+            <Border CornerRadius="12" BorderBrush="#2EFFFFFF" BorderThickness="1" IsHitTestVisible="False" Panel.ZIndex="250" SnapsToDevicePixels="True"/>
         </Grid>
     </Border>
 </Window>
@@ -2110,6 +2189,57 @@ try {
         }
     }
 
+    # Hardware vector rounded clipping for buttons & progress bar (prevents rectangular corner bleed)
+    function Attach-RoundedClip($elem, [double]$radius) {
+        if (-not $elem) { return }
+        $elem.Tag = $radius
+        $updateClip = {
+            try {
+                $r = [double]$this.Tag
+                if ($this.ActualWidth -gt 0 -and $this.ActualHeight -gt 0) {
+                    $geo = New-Object System.Windows.Media.RectangleGeometry((New-Object System.Windows.Rect(0, 0, $this.ActualWidth, $this.ActualHeight)), $r, $r)
+                    $geo.Freeze()
+                    $this.Clip = $geo
+                }
+            } catch { }
+        }
+        $elem.Add_SizeChanged($updateClip)
+        $elem.Add_Loaded($updateClip)
+        try {
+            if ($elem.ActualWidth -gt 0 -and $elem.ActualHeight -gt 0) {
+                $geoInit = New-Object System.Windows.Media.RectangleGeometry((New-Object System.Windows.Rect(0, 0, $elem.ActualWidth, $elem.ActualHeight)), $radius, $radius)
+                $geoInit.Freeze()
+                $elem.Clip = $geoInit
+            }
+        } catch { }
+    }
+
+    @($InstallButton, $BrowseButton, $CloseButton, $CloseButtonTop, $UninstallButton, $CloseQrButton, $CloseChangelogButton, $ThankYouCloseBtn, $ThankYouSupportBtn, $CopyIbanBtn) | Where-Object { $null -ne $_ } | ForEach-Object {
+        $_.Add_Loaded({
+            try {
+                $this.ApplyTemplate() | Out-Null
+                if ($this.Template) {
+                    $fxHost = $this.Template.FindName("BtnFxHost", $this)
+                    if ($fxHost) { Attach-RoundedClip $fxHost 6.0 }
+                }
+            } catch { }
+        })
+    }
+
+    if ($InstallProgress) {
+        $InstallProgress.Add_Loaded({
+            try {
+                $this.ApplyTemplate() | Out-Null
+                if ($this.Template) {
+                    $trackFx = $this.Template.FindName("PART_TrackFx", $this)
+                    $indFx = $this.Template.FindName("PART_IndicatorFx", $this)
+                    if ($trackFx) { Attach-RoundedClip $trackFx 4.5 }
+                    if ($indFx) { Attach-RoundedClip $indFx 4.0 }
+                }
+            } catch { }
+        })
+    }
+
     if (${activeEffects.neonPulseBorder ? '$true' : '$false'}) {
         try {
             if ($InstallButton) {
@@ -2118,7 +2248,15 @@ try {
                 $glowEffect.ShadowDepth = 0
                 $glowEffect.BlurRadius = 10
                 $glowEffect.Opacity = 0.45
-                $InstallButton.Effect = $glowEffect
+                $glowEffect.RenderingBias = [System.Windows.Media.Effects.RenderingBias]::Quality
+                $script:installGlowEffect = $glowEffect
+                $InstallButton.Add_Loaded({
+                    try {
+                        $this.ApplyTemplate() | Out-Null
+                        $bTarget = if ($this.Template) { $this.Template.FindName("border", $this) } else { $null }
+                        if ($bTarget) { $bTarget.Effect = $script:installGlowEffect } else { $this.Effect = $script:installGlowEffect }
+                    } catch { }
+                })
 
                 $sineEase = New-Object System.Windows.Media.Animation.SineEase
                 $sineEase.EasingMode = [System.Windows.Media.Animation.EasingMode]::EaseInOut
@@ -5827,7 +5965,7 @@ if %ERRORLEVEL% neq 0 (
                         </span>
                       </div>
                       <div className="flex gap-2.5 items-center">
-                        <div className="flex-1 border px-2 h-8 text-[11px] lg:text-xs flex items-center truncate font-mono" style={{ color: textColorMain, backgroundColor: colorSurface, borderColor: `${colorAccent}4C` }}>
+                        <div className="flex-1 border rounded-md px-2.5 h-8 text-[11px] lg:text-xs flex items-center truncate font-mono" style={{ color: textColorMain, backgroundColor: colorSurface, borderColor: `${colorAccent}4C` }}>
                           {previewStep === 'update' || previewStep === 2
                             ? `D:\\${(
                                 (selectedPlatforms.length > 0 && (platformPaths[(['steam', 'xbox', 'ubisoft', 'epic', 'gog', 'ea'] as PlatformType[]).find(p => selectedPlatforms.includes(p))!] || '').trim()) ||
@@ -5841,7 +5979,7 @@ if %ERRORLEVEL% neq 0 (
                           accentColor={colorAccent}
                           surfaceColor={colorSurface}
                           textColor={colorTextButton}
-                          className="w-[100px] h-8 text-[11px] shrink-0 rounded-sm border"
+                          className="w-[100px] h-8 text-[11px] shrink-0 rounded-md border"
                         >
                           {t.previewBrowse}
                         </EffectButton>
@@ -5916,7 +6054,7 @@ if %ERRORLEVEL% neq 0 (
                             surfaceColor={colorSurface}
                             textColor={colorTextButton}
                             style={{ backgroundColor: '#993333', borderColor: '#B84444' }}
-                            className="w-[100px] h-8 text-[11px] lg:text-xs font-bold rounded-sm border"
+                            className="min-w-[96px] px-2.5 h-8 text-[11px] lg:text-xs font-bold rounded-md border"
                           >
                             {t.scriptUninstall}
                           </EffectButton>
@@ -5928,7 +6066,7 @@ if %ERRORLEVEL% neq 0 (
                           surfaceColor={colorSurface}
                           textColor={colorTextButton}
                           disabled={previewStep === 2 || isSimulatingInstall}
-                          className={`w-[100px] h-8 text-[11px] lg:text-xs rounded-sm border ${previewStep === 2 || isSimulatingInstall ? 'opacity-50 pointer-events-none' : ''}`}
+                          className={`min-w-[96px] px-2.5 h-8 text-[11px] lg:text-xs rounded-md border ${previewStep === 2 || isSimulatingInstall ? 'opacity-50 pointer-events-none' : ''}`}
                         >
                           {t.previewClose}
                         </EffectButton>
@@ -5948,7 +6086,7 @@ if %ERRORLEVEL% neq 0 (
                               setTimeout(() => setShakePreviewTrigger(false), 400);
                             }
                           }}
-                          className={`w-[140px] h-8 text-[11px] lg:text-xs font-bold rounded-sm border ${isSimulatingInstall ? 'opacity-65 cursor-wait' : ''}`}
+                          className={`min-w-[140px] px-3.5 h-8 text-[11px] lg:text-xs font-bold rounded-md border ${isSimulatingInstall ? 'opacity-65 cursor-wait' : ''}`}
                         >
                           {isSimulatingInstall
                             ? `${simulatedProgress}%`

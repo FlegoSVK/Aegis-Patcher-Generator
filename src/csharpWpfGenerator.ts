@@ -179,6 +179,7 @@ export function generateAppManifest(opts: NativeCSharpOptions): string {
   <application xmlns="urn:schemas-microsoft-com:asm.v3">
     <windowsSettings>
       <dpiAware xmlns="http://schemas.microsoft.com/SMI/2005/WindowsSettings">true/pm</dpiAware>
+      <dpiAwareness xmlns="http://schemas.microsoft.com/SMI/2016/WindowsSettings">PerMonitorV2, PerMonitor</dpiAwareness>
     </windowsSettings>
   </application>
 </assembly>
@@ -530,32 +531,39 @@ export function generateNativeCSharpWpfCode(opts: NativeCSharpOptions): string {
         WindowStyle="None"
         AllowsTransparency="True"
         Background="Transparent"
-        ResizeMode="NoResize">
+        ResizeMode="NoResize"
+        UseLayoutRounding="True"
+        SnapsToDevicePixels="True"
+        TextOptions.TextFormattingMode="Display"
+        TextOptions.TextRenderingMode="ClearType"
+        RenderOptions.BitmapScalingMode="HighQuality">
     <Window.Resources>
         <Style TargetType="Button">
             <Setter Property="Background" Value="Transparent"/>
+            <Setter Property="SnapsToDevicePixels" Value="True"/>
+            <Setter Property="UseLayoutRounding" Value="True"/>
             <Setter Property="Template">
                 <Setter.Value>
                     <ControlTemplate TargetType="Button">
-                        <Border Name="border" Background="{TemplateBinding Background}" BorderBrush="{TemplateBinding BorderBrush}" BorderThickness="{TemplateBinding BorderThickness}" CornerRadius="6" ClipToBounds="True">
-                            <Grid>
-                                <Border Height="${activeEffects.glassmorphismBlur ? '15' : '10'}" VerticalAlignment="Top" IsHitTestVisible="False">
+                        <Grid x:Name="BtnRoot" SnapsToDevicePixels="True">
+                            <Border x:Name="border" Background="{TemplateBinding Background}" BorderBrush="{TemplateBinding BorderBrush}" BorderThickness="{TemplateBinding BorderThickness}" CornerRadius="6" SnapsToDevicePixels="True"/>
+                            <Grid x:Name="BtnFxHost" ClipToBounds="True" IsHitTestVisible="False">
+                                <Border Height="${activeEffects.glassmorphismBlur ? '12' : '9'}" VerticalAlignment="Top" CornerRadius="6,6,0,0">
                                     <Border.Background>
                                         <LinearGradientBrush StartPoint="0,0" EndPoint="0,1">
-                                            <GradientStop Color="${activeEffects.glassmorphismBlur ? '#33FFFFFF' : '#1AFFFFFF'}" Offset="0.0"/>
+                                            <GradientStop Color="${activeEffects.glassmorphismBlur ? '#24FFFFFF' : '#14FFFFFF'}" Offset="0.0"/>
                                             <GradientStop Color="#00FFFFFF" Offset="1.0"/>
                                         </LinearGradientBrush>
                                     </Border.Background>
                                 </Border>
-                                <Border x:Name="BtnBottomBevel" Height="2" VerticalAlignment="Bottom" Background="#3A000000" IsHitTestVisible="False"/>
-                                <Border x:Name="BtnHoverGlow" Background="#FFFFFFFF" Opacity="0" IsHitTestVisible="False"/>
-                                <Border x:Name="BtnHoverRim" CornerRadius="6" BorderBrush="#88FFFFFF" BorderThickness="1" Opacity="0.18" IsHitTestVisible="False"/>
-                                <Border x:Name="BtnPressedLayer" Background="#FF000000" Opacity="0" IsHitTestVisible="False"/>
-                                ${activeEffects.hoverGlowShimmer ? `<Rectangle x:Name="BtnSheen" Width="76" HorizontalAlignment="Left" IsHitTestVisible="False" Opacity="0" RenderTransformOrigin="0.5,0.5">
+                                <Border x:Name="BtnBottomBevel" Height="2" VerticalAlignment="Bottom" CornerRadius="0,0,6,6" Background="#30000000"/>
+                                <Border x:Name="BtnHoverGlow" CornerRadius="6" Background="#FFFFFFFF" Opacity="0"/>
+                                <Border x:Name="BtnPressedLayer" CornerRadius="6" Background="#FF000000" Opacity="0"/>
+                                ${activeEffects.hoverGlowShimmer ? `<Rectangle x:Name="BtnSheen" Width="76" HorizontalAlignment="Left" Opacity="0" RenderTransformOrigin="0.5,0.5">
                                     <Rectangle.Fill>
                                         <LinearGradientBrush StartPoint="0,0" EndPoint="1,0">
                                             <GradientStop Color="#00FFFFFF" Offset="0.0"/>
-                                            <GradientStop Color="#78FFFFFF" Offset="0.5"/>
+                                            <GradientStop Color="#72FFFFFF" Offset="0.5"/>
                                             <GradientStop Color="#00FFFFFF" Offset="1.0"/>
                                         </LinearGradientBrush>
                                     </Rectangle.Fill>
@@ -566,20 +574,21 @@ export function generateNativeCSharpWpfCode(opts: NativeCSharpOptions): string {
                                         </TransformGroup>
                                     </Rectangle.RenderTransform>
                                 </Rectangle>` : ''}
-                                <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center" Margin="{TemplateBinding Padding}"/>
+                                <Border x:Name="BtnHoverRim" CornerRadius="6" BorderBrush="#99FFFFFF" BorderThickness="1" Opacity="0.14"/>
                             </Grid>
-                        </Border>
+                            <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center" Margin="{TemplateBinding Padding}" RecognizesAccessKey="True"/>
+                        </Grid>
                         <ControlTemplate.Triggers>
                             <Trigger Property="IsMouseOver" Value="True">
                                 <Trigger.EnterActions>
                                     <BeginStoryboard>
                                         <Storyboard>
-                                            <DoubleAnimation Storyboard.TargetName="BtnHoverGlow" Storyboard.TargetProperty="Opacity" To="0.13" Duration="0:0:0.17">
+                                            <DoubleAnimation Storyboard.TargetName="BtnHoverGlow" Storyboard.TargetProperty="Opacity" To="0.12" Duration="0:0:0.17">
                                                 <DoubleAnimation.EasingFunction>
                                                     <CubicEase EasingMode="EaseOut"/>
                                                 </DoubleAnimation.EasingFunction>
                                             </DoubleAnimation>
-                                            <DoubleAnimation Storyboard.TargetName="BtnHoverRim" Storyboard.TargetProperty="Opacity" To="0.58" Duration="0:0:0.17">
+                                            <DoubleAnimation Storyboard.TargetName="BtnHoverRim" Storyboard.TargetProperty="Opacity" To="0.52" Duration="0:0:0.17">
                                                 <DoubleAnimation.EasingFunction>
                                                     <CubicEase EasingMode="EaseOut"/>
                                                 </DoubleAnimation.EasingFunction>
@@ -589,7 +598,7 @@ export function generateNativeCSharpWpfCode(opts: NativeCSharpOptions): string {
                                                     <CubicEase EasingMode="EaseOut"/>
                                                 </DoubleAnimation.EasingFunction>
                                             </DoubleAnimation>
-                                            <DoubleAnimation Storyboard.TargetName="BtnSheen" Storyboard.TargetProperty="Opacity" From="0.95" To="0.0" Duration="0:0:0.56"/>` : ''}
+                                            <DoubleAnimation Storyboard.TargetName="BtnSheen" Storyboard.TargetProperty="Opacity" From="0.92" To="0.0" Duration="0:0:0.56"/>` : ''}
                                         </Storyboard>
                                     </BeginStoryboard>
                                 </Trigger.EnterActions>
@@ -601,7 +610,7 @@ export function generateNativeCSharpWpfCode(opts: NativeCSharpOptions): string {
                                                     <CubicEase EasingMode="EaseOut"/>
                                                 </DoubleAnimation.EasingFunction>
                                             </DoubleAnimation>
-                                            <DoubleAnimation Storyboard.TargetName="BtnHoverRim" Storyboard.TargetProperty="Opacity" To="0.18" Duration="0:0:0.20">
+                                            <DoubleAnimation Storyboard.TargetName="BtnHoverRim" Storyboard.TargetProperty="Opacity" To="0.14" Duration="0:0:0.20">
                                                 <DoubleAnimation.EasingFunction>
                                                     <CubicEase EasingMode="EaseOut"/>
                                                 </DoubleAnimation.EasingFunction>
@@ -614,7 +623,7 @@ export function generateNativeCSharpWpfCode(opts: NativeCSharpOptions): string {
                                 <Trigger.EnterActions>
                                     <BeginStoryboard>
                                         <Storyboard>
-                                            <DoubleAnimation Storyboard.TargetName="BtnPressedLayer" Storyboard.TargetProperty="Opacity" To="0.18" Duration="0:0:0.06"/>
+                                            <DoubleAnimation Storyboard.TargetName="BtnPressedLayer" Storyboard.TargetProperty="Opacity" To="0.16" Duration="0:0:0.06"/>
                                             <DoubleAnimation Storyboard.TargetName="BtnBottomBevel" Storyboard.TargetProperty="Opacity" To="0.15" Duration="0:0:0.06"/>
                                         </Storyboard>
                                     </BeginStoryboard>
@@ -629,7 +638,30 @@ export function generateNativeCSharpWpfCode(opts: NativeCSharpOptions): string {
                                 </Trigger.ExitActions>
                             </Trigger>
                             <Trigger Property="IsEnabled" Value="False">
-                                <Setter TargetName="border" Property="Opacity" Value="0.42"/>
+                                <Setter TargetName="BtnRoot" Property="Opacity" Value="0.42"/>
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+
+        <Style TargetType="TextBox">
+            <Setter Property="CaretBrush" Value="${eColorMain}"/>
+            <Setter Property="SelectionBrush" Value="${eColorAccent}"/>
+            <Setter Property="SnapsToDevicePixels" Value="True"/>
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="TextBox">
+                        <Border x:Name="TbBorder" Background="{TemplateBinding Background}" BorderBrush="{TemplateBinding BorderBrush}" BorderThickness="{TemplateBinding BorderThickness}" CornerRadius="6" SnapsToDevicePixels="True">
+                            <ScrollViewer x:Name="PART_ContentHost" Focusable="False" HorizontalScrollBarVisibility="Hidden" VerticalScrollBarVisibility="Hidden" VerticalAlignment="Center" Margin="2,0,2,0"/>
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter TargetName="TbBorder" Property="BorderBrush" Value="${accentMidLight}"/>
+                            </Trigger>
+                            <Trigger Property="IsKeyboardFocused" Value="True">
+                                <Setter TargetName="TbBorder" Property="BorderBrush" Value="${eColorAccent}"/>
                             </Trigger>
                         </ControlTemplate.Triggers>
                     </ControlTemplate>
@@ -638,14 +670,15 @@ export function generateNativeCSharpWpfCode(opts: NativeCSharpOptions): string {
         </Style>
 
         <Style TargetType="ProgressBar">
+            <Setter Property="SnapsToDevicePixels" Value="True"/>
             <Setter Property="Template">
                 <Setter.Value>
                     <ControlTemplate TargetType="ProgressBar">
-                        <Border x:Name="PART_Track" CornerRadius="5" Background="{TemplateBinding Background}" BorderBrush="${accentTrackBorder}" BorderThickness="1" ClipToBounds="True">
-                            <Grid>
-                                <Border x:Name="PART_Indicator" HorizontalAlignment="Left" CornerRadius="5" ClipToBounds="True">
-                                    <Grid>
-                                        <Border CornerRadius="5">
+                        <Border x:Name="PART_Track" CornerRadius="5" Background="{TemplateBinding Background}" BorderBrush="${accentTrackBorder}" BorderThickness="1" SnapsToDevicePixels="True">
+                            <Grid x:Name="PART_TrackFx" ClipToBounds="True">
+                                <Border x:Name="PART_Indicator" HorizontalAlignment="Left" CornerRadius="4">
+                                    <Grid x:Name="PART_IndicatorFx" ClipToBounds="True">
+                                        <Border CornerRadius="4">
                                             <Border.Background>
                                                 <LinearGradientBrush StartPoint="0,0" EndPoint="1,0">
                                                     <GradientStop Color="${eColorAccent}" Offset="0.0"/>
@@ -654,17 +687,17 @@ export function generateNativeCSharpWpfCode(opts: NativeCSharpOptions): string {
                                                 </LinearGradientBrush>
                                             </Border.Background>
                                         </Border>
-                                        <Border Height="4" VerticalAlignment="Top" CornerRadius="5,5,0,0" IsHitTestVisible="False">
+                                        <Border Height="4" VerticalAlignment="Top" CornerRadius="4,4,0,0" IsHitTestVisible="False">
                                             <Border.Background>
                                                 <LinearGradientBrush StartPoint="0,0" EndPoint="0,1">
-                                                    <GradientStop Color="#55FFFFFF" Offset="0.0"/>
+                                                    <GradientStop Color="#4CFFFFFF" Offset="0.0"/>
                                                     <GradientStop Color="#06FFFFFF" Offset="1.0"/>
                                                 </LinearGradientBrush>
                                             </Border.Background>
                                         </Border>${progressIndicatorMotionXaml}
                                     </Grid>
                                 </Border>
-                                <Border x:Name="IndeterminateBar" Width="150" HorizontalAlignment="Left" CornerRadius="5" Visibility="Collapsed" IsHitTestVisible="False">
+                                <Border x:Name="IndeterminateBar" Width="150" HorizontalAlignment="Left" CornerRadius="4" Visibility="Collapsed" IsHitTestVisible="False">
                                     <Border.Background>
                                         <LinearGradientBrush StartPoint="0,0" EndPoint="1,0">
                                             <GradientStop Color="#00${accentHex}" Offset="0.0"/>
@@ -703,33 +736,34 @@ export function generateNativeCSharpWpfCode(opts: NativeCSharpOptions): string {
             </Setter>
         </Style>
     </Window.Resources>
-    <Border Name="MainWindowBorder" CornerRadius="12" Background="${eColorBg}" BorderBrush="#26FFFFFF" BorderThickness="1" RenderTransformOrigin="0.5,0.5">
-        <Border.Clip>
-            <RectangleGeometry RadiusX="12" RadiusY="12" Rect="0,0,540,460"/>
-        </Border.Clip>
+    <Border Name="MainWindowBorder" CornerRadius="12" Background="${eColorBg}" RenderTransformOrigin="0.5,0.5" SnapsToDevicePixels="True">
         <Grid>
-            <Grid.RowDefinitions>
-                <RowDefinition Height="140"/>
-                <RowDefinition Height="*"/>
-            </Grid.RowDefinitions>
+            <Grid>
+                <Grid.Clip>
+                    <RectangleGeometry RadiusX="12" RadiusY="12" Rect="0,0,540,460"/>
+                </Grid.Clip>
+                <Grid.RowDefinitions>
+                    <RowDefinition Height="140"/>
+                    <RowDefinition Height="*"/>
+                </Grid.RowDefinitions>
 
-            <Border Grid.Row="0" ${opts.fullWindowBackground ? 'Grid.RowSpan="2"' : ''} ClipToBounds="True">
-                <Image Name="BannerImage" Stretch="UniformToFill" HorizontalAlignment="${opts.bannerPosition.x < 33 ? 'Left' : opts.bannerPosition.x > 66 ? 'Right' : 'Center'}" VerticalAlignment="${opts.bannerPosition.y < 33 ? 'Top' : opts.bannerPosition.y > 66 ? 'Bottom' : 'Center'}"/>
-            </Border>
-            <Rectangle Grid.Row="0" ${opts.fullWindowBackground ? 'Grid.RowSpan="2"' : ''} IsHitTestVisible="False">
-                <Rectangle.Fill>
-                    <LinearGradientBrush StartPoint="0,0" EndPoint="0,1">
-                        <GradientStop Color="#00${bgHex}" Offset="0.0"/>
-                        <GradientStop Color="${opts.fullWindowBackground ? bgSemiTrans : bgSolid}" Offset="${opts.fullWindowBackground ? '0.6' : '1.0'}"/>
-                    </LinearGradientBrush>
-                </Rectangle.Fill>
-            </Rectangle>
+                <Border Grid.Row="0" ${opts.fullWindowBackground ? 'Grid.RowSpan="2"' : ''} ClipToBounds="True">
+                    <Image Name="BannerImage" Stretch="UniformToFill" RenderOptions.BitmapScalingMode="HighQuality" HorizontalAlignment="${opts.bannerPosition.x < 33 ? 'Left' : opts.bannerPosition.x > 66 ? 'Right' : 'Center'}" VerticalAlignment="${opts.bannerPosition.y < 33 ? 'Top' : opts.bannerPosition.y > 66 ? 'Bottom' : 'Center'}"/>
+                </Border>
+                <Rectangle Grid.Row="0" ${opts.fullWindowBackground ? 'Grid.RowSpan="2"' : ''} IsHitTestVisible="False">
+                    <Rectangle.Fill>
+                        <LinearGradientBrush StartPoint="0,0" EndPoint="0,1">
+                            <GradientStop Color="#00${bgHex}" Offset="0.0"/>
+                            <GradientStop Color="${opts.fullWindowBackground ? bgSemiTrans : bgSolid}" Offset="${opts.fullWindowBackground ? '0.6' : '1.0'}"/>
+                        </LinearGradientBrush>
+                    </Rectangle.Fill>
+                </Rectangle>
 
-            <Button Name="CloseButtonTop" Content="✕" HorizontalAlignment="Right" VerticalAlignment="Top" Margin="10" Width="30" Height="30" Background="${bgHover}" Foreground="${eColorButton}" BorderThickness="0" FontSize="14" Cursor="Hand" Grid.Row="0"/>
-            ${showBrandLogo && logoPlacement === 'top-left' ? brandLogoImageXaml('16,10,0,0', 'Left', 'Top', ' Grid.Row="0" Panel.ZIndex="15"') : ''}
-            ${showBrandLogo && logoPlacement === 'banner-bottom-right' ? brandLogoImageXaml('0,0,18,6', 'Right', 'Bottom', ' Grid.Row="0" Panel.ZIndex="15"') : ''}
+                <Button Name="CloseButtonTop" Content="✕" HorizontalAlignment="Right" VerticalAlignment="Top" Margin="10" Width="30" Height="30" Padding="0,0,0,1" Background="${bgHover}" Foreground="${eColorButton}" BorderThickness="0" FontSize="13" Cursor="Hand" Grid.Row="0"/>
+                ${showBrandLogo && logoPlacement === 'top-left' ? brandLogoImageXaml('16,10,0,0', 'Left', 'Top', ' Grid.Row="0" Panel.ZIndex="15"') : ''}
+                ${showBrandLogo && logoPlacement === 'banner-bottom-right' ? brandLogoImageXaml('0,0,18,6', 'Right', 'Bottom', ' Grid.Row="0" Panel.ZIndex="15"') : ''}
 
-            <Grid Name="MainContentPanel" Grid.Row="1" Margin="28,12,28,16" Background="Transparent" RenderTransformOrigin="0.5,0.5">
+                <Grid Name="MainContentPanel" Grid.Row="1" Margin="28,12,28,16" Background="Transparent" RenderTransformOrigin="0.5,0.5">
                 <Grid.RowDefinitions>
                     <RowDefinition Height="Auto"/>
                     <RowDefinition Height="*"/>
@@ -889,6 +923,8 @@ export function generateNativeCSharpWpfCode(opts: NativeCSharpOptions): string {
             </Grid>` : ''}
 
             <Canvas Name="ParticleCanvas" Grid.Row="0" Grid.RowSpan="2" Panel.ZIndex="200" IsHitTestVisible="False"/>
+            </Grid>
+            <Border CornerRadius="12" BorderBrush="#2EFFFFFF" BorderThickness="1" IsHitTestVisible="False" Panel.ZIndex="250" SnapsToDevicePixels="True"/>
         </Grid>
     </Border>
 </Window>`;
@@ -1219,6 +1255,83 @@ ${csPlatformEntries}
             el.RenderTransform = tg;
         }
 
+        private static void AttachRoundedClip(FrameworkElement element, double radius)
+        {
+            if (element == null) return;
+            Action updateClip = delegate
+            {
+                try
+                {
+                    double w = element.ActualWidth;
+                    double h = element.ActualHeight;
+                    if (w > 0 && h > 0)
+                    {
+                        RectangleGeometry geo = new RectangleGeometry(new Rect(0, 0, w, h), radius, radius);
+                        geo.Freeze();
+                        element.Clip = geo;
+                    }
+                }
+                catch { }
+            };
+            element.SizeChanged += delegate { updateClip(); };
+            element.Loaded += delegate { updateClip(); };
+            updateClip();
+        }
+
+        private static void AttachButtonRoundedClip(Button btn, double radius)
+        {
+            if (btn == null) return;
+            bool hooked = false;
+            Action hookFx = delegate
+            {
+                if (hooked) return;
+                try
+                {
+                    btn.ApplyTemplate();
+                    if (btn.Template != null)
+                    {
+                        FrameworkElement fxHost = btn.Template.FindName("BtnFxHost", btn) as FrameworkElement;
+                        if (fxHost != null)
+                        {
+                            hooked = true;
+                            AttachRoundedClip(fxHost, radius);
+                        }
+                    }
+                }
+                catch { }
+            };
+            btn.Loaded += delegate { hookFx(); };
+            hookFx();
+        }
+
+        private static void AttachProgressBarRoundedClips(ProgressBar pb)
+        {
+            if (pb == null) return;
+            bool hooked = false;
+            Action hookParts = delegate
+            {
+                if (hooked) return;
+                try
+                {
+                    pb.ApplyTemplate();
+                    if (pb.Template != null)
+                    {
+                        FrameworkElement trackFx = pb.Template.FindName("PART_TrackFx", pb) as FrameworkElement;
+                        FrameworkElement indFx = pb.Template.FindName("PART_IndicatorFx", pb) as FrameworkElement;
+                        if (trackFx != null || indFx != null)
+                        {
+                            hooked = true;
+                            if (trackFx != null) AttachRoundedClip(trackFx, 4.5);
+                            if (indFx != null) AttachRoundedClip(indFx, 4.0);
+                        }
+                    }
+                }
+                catch { }
+            };
+            pb.Loaded += delegate { hookParts(); };
+            hookParts();
+        }
+
         private static void ApplyButtonShadowElevation(
             Button btn,
             Color shadowColor,
@@ -1239,8 +1352,31 @@ ${csPlatformEntries}
                 shadow.ShadowDepth = restDepth;
                 shadow.BlurRadius = restBlur;
                 shadow.Opacity = restOpacity;
-                shadow.RenderingBias = RenderingBias.Performance;
-                btn.Effect = shadow;
+                shadow.RenderingBias = RenderingBias.Quality;
+
+                bool attachedToBorder = false;
+                Action attachShadowTarget = delegate
+                {
+                    if (attachedToBorder) return;
+                    try
+                    {
+                        btn.ApplyTemplate();
+                        UIElement shadowTarget = btn.Template != null ? btn.Template.FindName("border", btn) as UIElement : null;
+                        if (shadowTarget != null)
+                        {
+                            if (btn.Effect == shadow) btn.Effect = null;
+                            shadowTarget.Effect = shadow;
+                            attachedToBorder = true;
+                        }
+                        else if (btn.Effect == null)
+                        {
+                            btn.Effect = shadow;
+                        }
+                    }
+                    catch { }
+                };
+                btn.Loaded += delegate { attachShadowTarget(); };
+                attachShadowTarget();
 
                 Action startBreathing = delegate
                 {
@@ -1543,7 +1679,19 @@ ${csPlatformEntries}
                 }
             }
 
-            // Layered animated DropShadowEffect elevation across all button tiers
+            // True hardware vector rounded clipping for all buttons & progress bar (prevents rectangular corner bleed)
+            Button[] allStyledButtons = new Button[]
+            {
+                _installButton, _browseButton, _closeButton, _closeButtonTop, _uninstallButton,
+                _closeQrButton, _closeChangelogButton, _thankYouCloseBtn, _thankYouSupportBtn, _copyIbanBtn
+            };
+            for (int i = 0; i < allStyledButtons.Length; i++)
+            {
+                AttachButtonRoundedClip(allStyledButtons[i], 6.0);
+            }
+            AttachProgressBarRoundedClips(_installProgress);
+
+            // Layered animated DropShadowEffect elevation across all button tiers (attached to rounded border so text stays ClearType-sharp)
             Color accentColor = Colors.DodgerBlue;
             try { accentColor = (Color)ColorConverter.ConvertFromString(AccentHex); } catch { }
             Color ambientDark = Color.FromRgb(0, 0, 0);
@@ -1557,7 +1705,7 @@ ${csPlatformEntries}
             ApplyButtonShadowElevation(_browseButton, ambientDark, 2.0, 8.0, 0.36, 4.5, 15.0, 0.62, false);
             ApplyButtonShadowElevation(_closeButton, ambientDark, 2.0, 8.0, 0.36, 4.5, 15.0, 0.62, false);
             ApplyButtonShadowElevation(_thankYouCloseBtn, ambientDark, 2.0, 9.0, 0.38, 5.0, 16.0, 0.65, false);
-            ApplyButtonShadowElevation(_closeButtonTop, ambientDark, 1.5, 6.0, 0.30, 3.5, 12.0, 0.56, false);
+            ApplyButtonShadowElevation(_closeButtonTop, ambientDark, 1.5, 6.0, 0.28, 3.5, 12.0, 0.52, false);
             ApplyButtonShadowElevation(_copyIbanBtn, ambientDark, 1.5, 6.0, 0.28, 3.0, 11.0, 0.50, false);
 
             if (FxSoundClick)
