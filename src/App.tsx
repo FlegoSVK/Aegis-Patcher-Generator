@@ -1417,7 +1417,9 @@ export default function App() {
             : '';
 
     const eSupportText = escapeXml(supportText || t.supportTextInput);
-    const eChangelog = escapeXml(changelog || '');
+    const trimmedChangelog = (changelog || '').trim();
+    const hasChangelog = trimmedChangelog.length > 0;
+    const eChangelog = escapeXml(trimmedChangelog);
 
     const eThankYouText = escapeXml(thankYouText || '');
     const eIban = escapeXml(iban || '');
@@ -1706,8 +1708,8 @@ try {
                         <TextBlock Text="${t.scriptForGameVersion} ${eGameVersion}" FontSize="11.5" Foreground="${eColorSecondary}" Margin="0,0,0,2"/>
                         <TextBlock Name="WebLink" Text="${t.scriptTranslationPage}" TextDecorations="Underline" Foreground="${eColorLink}" FontSize="11.5" Cursor="Hand"/>
                         <StackPanel Orientation="Horizontal" Margin="0,3,0,0">
-                            <TextBlock Name="SupportLink" Text="${eSupportText}" TextDecorations="Underline" Foreground="${eColorLink}" FontSize="11" Margin="0,0,10,0" Cursor="Hand"/>
-                            <TextBlock Name="ChangelogLink" Text="${t.scriptShowNews}" TextDecorations="Underline" Foreground="${eColorLink}" FontSize="11" Cursor="Hand"/>
+                            <TextBlock Name="SupportLink" Text="${eSupportText}" TextDecorations="Underline" Foreground="${eColorLink}" FontSize="11" Margin="${hasChangelog ? '0,0,10,0' : '0'}" Cursor="Hand"/>
+                            ${hasChangelog ? `<TextBlock Name="ChangelogLink" Text="${t.scriptShowNews}" TextDecorations="Underline" Foreground="${eColorLink}" FontSize="11" Cursor="Hand"/>` : ''}
                         </StackPanel>
                     </StackPanel>
                     <StackPanel Grid.Column="1" VerticalAlignment="Top" HorizontalAlignment="Right" MaxWidth="200">
@@ -2464,9 +2466,7 @@ try {
     }
     ` : ''}
 
-    if ([string]::IsNullOrWhiteSpace("${eChangelog}")) {
-        if ($ChangelogLink) { $ChangelogLink.Visibility = "Collapsed" }
-    } elseif ($ChangelogLink) {
+    ${hasChangelog ? `if ($ChangelogLink) {
         $ChangelogLink.Add_MouseLeftButtonDown({
             param($sender, $e)
             Show-Overlay $ChangelogOverlay
@@ -2477,7 +2477,7 @@ try {
         $ChangelogLink.Add_MouseLeave({
             $ChangelogLink.Foreground = "${eColorMain}"
         })
-    }
+    }` : ''}
 
     if ($CloseChangelogButton) {
         $CloseChangelogButton.Add_Click({
@@ -5772,7 +5772,7 @@ if %ERRORLEVEL% neq 0 (
                               {supportText}
                             </button>
                           )}
-                          {changelog && (
+                          {changelog.trim() && (
                             <button 
                               onClick={() => setShowChangelogMockup(true)}
                               className="text-[10px] lg:text-[11px] underline shrink-0 text-left truncate hover:opacity-80 transition-opacity cursor-pointer" 
@@ -6136,7 +6136,7 @@ if %ERRORLEVEL% neq 0 (
                   )}
 
                   {/* Changelog Overlay Mockup */}
-                  {showChangelogMockup && (
+                  {showChangelogMockup && changelog.trim() && (
                     <div className={`absolute inset-0 z-50 flex items-center justify-center bg-black/80 p-6 lg:p-10 ${installerEffects.windowTransitions ? 'animate-preview-overlay' : ''}`}>
                       <div className={`border rounded-lg p-5 flex flex-col w-[90%] max-w-[440px] max-h-[300px] shadow-2xl scale-[0.95] sm:scale-100 origin-center ${installerEffects.windowTransitions ? 'animate-preview-card' : ''}`} style={{ backgroundColor: colorSurface, borderColor: colorAccent }}>
                         <h3 className="text-base font-bold mb-4 shrink-0" style={{ color: colorTextTitle }}>Novinky v tejto verzii</h3>

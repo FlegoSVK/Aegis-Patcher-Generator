@@ -376,7 +376,9 @@ export function generateNativeCSharpWpfCode(opts: NativeCSharpOptions): string {
             </Image>`;
 
   const eSupportText = escapeXml(opts.supportText || t.supportTextInput || 'Podpora');
-  const eChangelog = escapeXml(opts.changelog || '');
+  const trimmedChangelog = (opts.changelog || '').trim();
+  const hasChangelog = trimmedChangelog.length > 0;
+  const eChangelog = escapeXml(trimmedChangelog);
   const eThankYouText = escapeXml(opts.thankYouText || '');
   const eIban = escapeXml(opts.iban || '');
 
@@ -748,8 +750,8 @@ export function generateNativeCSharpWpfCode(opts: NativeCSharpOptions): string {
                         <TextBlock Text="${escapeXml(t.scriptForGameVersion || 'Pre verziu hry:')} ${eGameVersion}" FontSize="11.5" Foreground="${eColorSecondary}" Margin="0,0,0,2"/>
                         <TextBlock Name="WebLink" Text="${escapeXml(t.scriptTranslationPage || 'Stránka prekladu')}" TextDecorations="Underline" Foreground="${eColorLink}" FontSize="11.5" Cursor="Hand"/>
                         <StackPanel Orientation="Horizontal" Margin="0,3,0,0">
-                            <TextBlock Name="SupportLink" Text="${eSupportText}" TextDecorations="Underline" Foreground="${eColorLink}" FontSize="11" Margin="0,0,10,0" Cursor="Hand"/>
-                            <TextBlock Name="ChangelogLink" Text="${escapeXml(t.scriptShowNews || 'Zobraziť novinky')}" TextDecorations="Underline" Foreground="${eColorLink}" FontSize="11" Cursor="Hand"/>
+                            <TextBlock Name="SupportLink" Text="${eSupportText}" TextDecorations="Underline" Foreground="${eColorLink}" FontSize="11" Margin="${hasChangelog ? '0,0,10,0' : '0'}" Cursor="Hand"/>
+                            ${hasChangelog ? `<TextBlock Name="ChangelogLink" Text="${escapeXml(t.scriptShowNews || 'Zobraziť novinky')}" TextDecorations="Underline" Foreground="${eColorLink}" FontSize="11" Cursor="Hand"/>` : ''}
                         </StackPanel>
                     </StackPanel>
                     <StackPanel Grid.Column="1" VerticalAlignment="Top" HorizontalAlignment="Right" MaxWidth="200">
@@ -848,7 +850,7 @@ export function generateNativeCSharpWpfCode(opts: NativeCSharpOptions): string {
                 <Image Name="QrFullscreenImage" Stretch="Uniform" Margin="40" RenderTransformOrigin="0.5,0.5"/>
             </Grid>` : ''}
 
-            <Grid Name="ChangelogOverlay" Visibility="Collapsed" Background="#CC000000" Grid.Row="0" Grid.RowSpan="2" Panel.ZIndex="100">
+            ${hasChangelog ? `<Grid Name="ChangelogOverlay" Visibility="Collapsed" Background="#CC000000" Grid.Row="0" Grid.RowSpan="2" Panel.ZIndex="100">
                 <Border Name="ChangelogCardBorder" Background="${eColorSurface}" BorderBrush="${eColorAccent}" BorderThickness="1" CornerRadius="10" Margin="40" Padding="20" MaxWidth="440" MaxHeight="300" HorizontalAlignment="Center" VerticalAlignment="Center" RenderTransformOrigin="0.5,0.5">
                     <Border.Effect>
                         <DropShadowEffect Color="#FF000000" Direction="270" ShadowDepth="12" BlurRadius="32" Opacity="0.68"/>
@@ -866,7 +868,7 @@ export function generateNativeCSharpWpfCode(opts: NativeCSharpOptions): string {
                         <Button Name="CloseChangelogButton" Content="${escapeXml(t.scriptClose || 'Zavrieť')}" Width="100" Height="30" Background="${eColorAccent}" Foreground="${eColorButtonPrimary}" BorderThickness="0" FontSize="12" FontWeight="Bold" Cursor="Hand" HorizontalAlignment="Right" Grid.Row="2"/>
                     </Grid>
                 </Border>
-            </Grid>
+            </Grid>` : ''}
 
             ${opts.enableThankYouModule ? `<Grid Name="ThankYouOverlay" Visibility="Collapsed" Background="${opts.fullWindowBackground ? bgSemiTrans : bgSolid}" Grid.Row="0" Grid.RowSpan="2" Panel.ZIndex="50">
                 <StackPanel Name="ThankYouContent" Margin="30,40,30,30" RenderTransformOrigin="0.5,0.5">

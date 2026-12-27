@@ -743,7 +743,7 @@ class AegisMainWindow(QMainWindow):
         main_layout.addLayout(title_row)
 
         # Changelog or description card
-        ${changelog ? `
+        ${changelog.trim() ? `
         news_frame = QFrame()
         news_frame.setStyleSheet("background-color: ${colorSurface}; border: 1px solid #3E4B37; border-radius: 4px; padding: 8px;")
         news_layout = QVBoxLayout(news_frame)
