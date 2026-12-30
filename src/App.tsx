@@ -1822,6 +1822,12 @@ try {
                         <TextBox Name="PathTextBox" Grid.Column="0" Height="32" FontSize="12" VerticalContentAlignment="Center" Background="${eColorSurface}" Foreground="${eColorMain}" BorderBrush="${accentHover}" BorderThickness="1" Padding="8,0,8,0"/>
                         <Button Name="BrowseButton" Content="${t.scriptBrowse}" Grid.Column="1" Width="100" Margin="10,0,0,0" Background="${accentHover}" Foreground="${eColorButton}" BorderThickness="0" Cursor="Hand" FontSize="11" Height="32"/>
                     </Grid>
+                    <StackPanel Name="DetectedInstallsContainer" Visibility="Collapsed" Margin="0,6,0,0">
+                        <TextBlock Name="DetectedInstallsLabel" Text="${language === 'cz' ? 'Nalezené instalace:' : 'Nájdené inštalácie:'}" FontSize="10" Foreground="${eColorSecondary}" Margin="0,0,0,3"/>
+                        <ScrollViewer HorizontalScrollBarVisibility="Auto" VerticalScrollBarVisibility="Disabled">
+                            <StackPanel Name="DetectedInstallsPanel" Orientation="Horizontal"/>
+                        </ScrollViewer>
+                    </StackPanel>
                 </StackPanel>
 
                 <StackPanel Grid.Row="2" VerticalAlignment="Bottom">
@@ -1969,6 +1975,9 @@ try {
     })
 
     $PathTextBox = $Form.FindName("PathTextBox")
+    $DetectedInstallsContainer = $Form.FindName("DetectedInstallsContainer")
+    $DetectedInstallsLabel = $Form.FindName("DetectedInstallsLabel")
+    $DetectedInstallsPanel = $Form.FindName("DetectedInstallsPanel")
     $BrowseButton = $Form.FindName("BrowseButton")
     $InstallButton = $Form.FindName("InstallButton")
     $UninstallButton = $Form.FindName("UninstallButton")
@@ -2284,19 +2293,175 @@ try {
     }
 
     ${orderedActivePlatforms.length > 0 ? `
-    # Multi-Platform Priority Auto-Detection (Priority: Steam -> Xbox -> Ubisoft -> Epic -> GOG -> EA)
-    $foundPath = ""
-    $drives = Get-PSDrive -PSProvider FileSystem | Select-Object -ExpandProperty Root
+    # Universal Multi-Platform All-Drive Auto-Detection (Manifests + Libraries + Drive Roots + 1st-Level Subfolders)
+    $script:detectedInstalls = New-Object System.Collections.ArrayList
+    $script:detectedChipBorders = New-Object System.Collections.ArrayList
+    $seenInstallPaths = New-Object 'System.Collections.Generic.HashSet[string]' ([System.StringComparer]::OrdinalIgnoreCase)
+
+    function Normalize-DirPath([string]$p) {
+        if ([string]::IsNullOrWhiteSpace($p)) { return "" }
+        $norm = $p.Trim().Replace('/', '\\')
+        while ($norm.Length -gt 3 -and $norm.EndsWith('\\')) {
+            $norm = $norm.Substring(0, $norm.Length - 1)
+        }
+        return $norm
+    }
+
+    function Strip-LauncherPrefix([string]$rawSub) {
+        if ([string]::IsNullOrWhiteSpace($rawSub)) { return "" }
+        $s = $rawSub.Trim().Replace('/', '\\')
+        if ($s.Length -ge 2 -and [char]::IsLetter($s[0]) -and $s[1] -eq ':') {
+            $s = $s.Substring(2)
+        }
+        $s = $s.TrimStart('\\')
+        $prefixes = @(
+            'Program Files (x86)\\Steam\\steamapps\\common\\',
+            'Program Files\\Steam\\steamapps\\common\\',
+            'Games\\SteamLibrary\\steamapps\\common\\',
+            'Games\\Steam\\steamapps\\common\\',
+            'SteamLibrary\\steamapps\\common\\',
+            'Steam\\steamapps\\common\\',
+            'steamapps\\common\\',
+            'Program Files (x86)\\Epic Games\\',
+            'Program Files\\Epic Games\\',
+            'Games\\Epic Games\\',
+            'Epic Games\\',
+            'Program Files (x86)\\GOG Galaxy\\Games\\',
+            'Program Files\\GOG Galaxy\\Games\\',
+            'Games\\GOG Games\\',
+            'GOG Galaxy\\Games\\',
+            'GOG Games\\',
+            'Program Files\\ModifiableWindowsApps\\',
+            'Games\\XboxGames\\',
+            'XboxGames\\',
+            'Program Files (x86)\\Ubisoft\\Ubisoft Game Launcher\\games\\',
+            'Program Files\\Ubisoft\\Ubisoft Game Launcher\\games\\',
+            'Ubisoft\\Ubisoft Game Launcher\\games\\',
+            'Ubisoft Game Launcher\\games\\',
+            'Program Files\\EA Games\\',
+            'Program Files (x86)\\EA Games\\',
+            'Program Files (x86)\\Origin Games\\',
+            'Program Files\\Origin Games\\',
+            'EA Games\\',
+            'Origin Games\\',
+            'Games\\',
+            'Hry\\',
+            'PCGames\\'
+        )
+        $changed = $true
+        while ($changed) {
+            $changed = $false
+            foreach ($pref in $prefixes) {
+                if ($s.StartsWith($pref, [System.StringComparison]::OrdinalIgnoreCase) -and $s.Length -gt $pref.Length) {
+                    $s = $s.Substring($pref.Length).TrimStart('\\')
+                    $changed = $true
+                    break
+                }
+            }
+        }
+        return $s.TrimEnd('\\')
+    }
+
+    function Resolve-MatchingCandidatePath([string]$baseDir, [string]$fullSub, [string]$bareTarget) {
+        $normBase = Normalize-DirPath $baseDir
+        if ([string]::IsNullOrWhiteSpace($normBase) -or -not (Test-Path $normBase -PathType Container)) { return "" }
+        if (-not [string]::IsNullOrWhiteSpace($fullSub) -and ($normBase.EndsWith("\\" + $fullSub, [System.StringComparison]::OrdinalIgnoreCase) -or $normBase.Equals($fullSub, [System.StringComparison]::OrdinalIgnoreCase))) {
+            return $normBase
+        }
+        if (-not [string]::IsNullOrWhiteSpace($bareTarget)) {
+            $leaf = Split-Path $normBase -Leaf
+            if ($normBase.EndsWith("\\" + $bareTarget, [System.StringComparison]::OrdinalIgnoreCase) -or $leaf.Equals($bareTarget, [System.StringComparison]::OrdinalIgnoreCase)) {
+                return $normBase
+            }
+            $slashIdx = $bareTarget.IndexOf('\\')
+            if ($slashIdx -gt 0) {
+                $rootFolder = $bareTarget.Substring(0, $slashIdx)
+                $nestedRel = $bareTarget.Substring($slashIdx + 1)
+                if ($leaf.Equals($rootFolder, [System.StringComparison]::OrdinalIgnoreCase)) {
+                    $deeper = Join-Path $normBase $nestedRel
+                    if (Test-Path $deeper -PathType Container) { return (Normalize-DirPath $deeper) }
+                    return $normBase
+                }
+            }
+        }
+        return ""
+    }
+
+    function Add-DetectedInstall([string]$plat, [string]$candidatePath) {
+        $norm = Normalize-DirPath $candidatePath
+        if ([string]::IsNullOrWhiteSpace($norm)) { return }
+        try {
+            if (-not (Test-Path $norm -PathType Container)) { return }
+            if ($seenInstallPaths.Add($norm)) {
+                [void]$script:detectedInstalls.Add(@{ Platform = $plat; Path = $norm })
+            }
+        } catch { }
+    }
+
+    $driveRoots = @()
+    try {
+        $driveRoots = @([System.IO.DriveInfo]::GetDrives() | Where-Object { $_.IsReady -and $_.DriveType -ne [System.IO.DriveType]::CDRom } | ForEach-Object { $_.RootDirectory.FullName })
+    } catch {
+        $driveRoots = @(Get-PSDrive -PSProvider FileSystem | Select-Object -ExpandProperty Root)
+    }
+
+    $skipTopDirs = @(
+        'windows', 'system volume information', 'perflogs', 'recovery',
+        'msocache', 'config.msi', 'programdata', 'users', 'documents and settings',
+        'intel', 'amd', 'nvidia', 'drivers', 'boot', 'efi', 'onedrivetemp',
+        'program files', 'program files (x86)', 'found.000', 'recycler'
+    )
+    $topLevelDirs = New-Object System.Collections.ArrayList
+    foreach ($dRoot in $driveRoots) {
+        try {
+            foreach ($subDir in [System.IO.Directory]::GetDirectories($dRoot)) {
+                $dName = [System.IO.Path]::GetFileName($subDir)
+                if ([string]::IsNullOrWhiteSpace($dName)) { continue }
+                $dLower = $dName.ToLowerInvariant()
+                if ($dLower.StartsWith('$') -or $dLower.StartsWith('.') -or ($skipTopDirs -contains $dLower)) { continue }
+                [void]$topLevelDirs.Add($subDir)
+            }
+        } catch { }
+    }
+
+    function Search-DrivesAndFirstLevel([string]$plat, [string]$fullSub, [string]$bareTarget, [string[]]$libRoots) {
+        foreach ($dRoot in $driveRoots) {
+            if (-not [string]::IsNullOrWhiteSpace($bareTarget)) {
+                Add-DetectedInstall $plat (Join-Path $dRoot $bareTarget)
+            }
+            if (-not [string]::IsNullOrWhiteSpace($fullSub) -and -not $fullSub.Equals($bareTarget, [System.StringComparison]::OrdinalIgnoreCase)) {
+                Add-DetectedInstall $plat (Join-Path $dRoot $fullSub)
+            }
+            foreach ($libRoot in $libRoots) {
+                $libBase = Join-Path $dRoot $libRoot
+                if (-not [string]::IsNullOrWhiteSpace($bareTarget)) {
+                    Add-DetectedInstall $plat (Join-Path $libBase $bareTarget)
+                }
+                if (-not [string]::IsNullOrWhiteSpace($fullSub) -and -not $fullSub.Equals($bareTarget, [System.StringComparison]::OrdinalIgnoreCase)) {
+                    Add-DetectedInstall $plat (Join-Path $libBase $fullSub)
+                }
+            }
+        }
+        if (-not [string]::IsNullOrWhiteSpace($bareTarget)) {
+            foreach ($topDir in $topLevelDirs) {
+                try {
+                    Add-DetectedInstall $plat (Join-Path $topDir $bareTarget)
+                } catch { }
+            }
+        }
+    }
+
     $PlatformSearchConfigs = @(${psPlatformConfigs})
     $steamId = '${(steamAppId || '').replace(/'/g, "''").trim()}'
 
     foreach ($cfg in $PlatformSearchConfigs) {
-        if (-not [string]::IsNullOrWhiteSpace($foundPath)) { break }
         $plat = $cfg.Platform
-        $subPath = $cfg.Path
+        $fullSub = ($cfg.Path -as [string])
+        if ($null -eq $fullSub) { $fullSub = "" }
+        $fullSub = $fullSub.Trim().Replace('/', '\\').Trim('\\')
+        $bareTarget = Strip-LauncherPrefix $fullSub
 
         if ($plat -eq 'steam') {
-            # 1. Try Steam App ID via Registry and libraryfolders.vdf appmanifest
             if (-not [string]::IsNullOrWhiteSpace($steamId)) {
                 $regKeys = @(
                     "HKLM:\\SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\Steam App $steamId",
@@ -2307,180 +2472,290 @@ try {
                 foreach ($key in $regKeys) {
                     if (Test-Path $key) {
                         $installLoc = (Get-ItemProperty -Path $key -Name "InstallLocation" -ErrorAction SilentlyContinue).InstallLocation
-                        if (-not [string]::IsNullOrWhiteSpace($installLoc) -and (Test-Path $installLoc)) {
-                            $foundPath = $installLoc
-                            break
-                        }
-                    }
-                }
-
-                if ([string]::IsNullOrWhiteSpace($foundPath)) {
-                    $steamPaths = @()
-                    $hcuSteam = (Get-ItemProperty -Path "HKCU:\\Software\\Valve\\Steam" -Name "SteamPath" -ErrorAction SilentlyContinue).SteamPath
-                    if (-not [string]::IsNullOrWhiteSpace($hcuSteam)) { $steamPaths += $hcuSteam.Replace("/", "\\") }
-                    $hklmSteam = (Get-ItemProperty -Path "HKLM:\\SOFTWARE\\Valve\\Steam" -Name "InstallPath" -ErrorAction SilentlyContinue).InstallPath
-                    if (-not [string]::IsNullOrWhiteSpace($hklmSteam)) { $steamPaths += $hklmSteam }
-                    $hklmSteamWow = (Get-ItemProperty -Path "HKLM:\\SOFTWARE\\WOW6432Node\\Valve\\Steam" -Name "InstallPath" -ErrorAction SilentlyContinue).InstallPath
-                    if (-not [string]::IsNullOrWhiteSpace($hklmSteamWow)) { $steamPaths += $hklmSteamWow }
-                    $steamPaths += "C:\\Program Files (x86)\\Steam"
-                    $steamPaths += "C:\\Program Files\\Steam"
-                    $steamPaths = $steamPaths | Select-Object -Unique | Where-Object { -not [string]::IsNullOrWhiteSpace($_) -and (Test-Path $_) }
-
-                    foreach ($sp in $steamPaths) {
-                        $vdfPath = Join-Path $sp "steamapps\\libraryfolders.vdf"
-                        if (Test-Path $vdfPath) {
-                            $vdfContent = Get-Content -Path $vdfPath -Raw -ErrorAction SilentlyContinue
-                            if ($vdfContent) {
-                                $matches = [regex]::Matches($vdfContent, '"path"\\s+"([^"]+)"')
-                                foreach ($m in $matches) {
-                                    $libPath = $m.Groups[1].Value.Replace("\\\\", "\\")
-                                    if (Test-Path $libPath) {
-                                        $acfPath = Join-Path $libPath "steamapps\\appmanifest_$steamId.acf"
-                                        if (Test-Path $acfPath) {
-                                            $acfContent = Get-Content -Path $acfPath -Raw -ErrorAction SilentlyContinue
-                                            if ($acfContent -and ($acfContent -match '"installdir"\\s+"([^"]+)"')) {
-                                                $installDirName = $Matches[1]
-                                                $expectedGamePath = Join-Path $libPath "steamapps\\common\\$installDirName"
-                                                if (Test-Path $expectedGamePath) {
-                                                    $foundPath = $expectedGamePath
-                                                    break
-                                                }
-                                            }
-                                        }
-                                    }
-                                }
-                            }
-                        }
-                        if (-not [string]::IsNullOrWhiteSpace($foundPath)) { break }
-                    }
-                }
-
-                # If found via Steam App ID and user also configured a deeper subfolder inside the Steam path, resolve to that subfolder
-                if (-not [string]::IsNullOrWhiteSpace($foundPath) -and -not [string]::IsNullOrWhiteSpace($subPath)) {
-                    $foundLeaf = Split-Path $foundPath -Leaf
-                    $idx = $subPath.IndexOf($foundLeaf, [System.StringComparison]::OrdinalIgnoreCase)
-                    if ($idx -ge 0) {
-                        $afterLeaf = $subPath.Substring($idx + $foundLeaf.Length).Trim('\\')
-                        if (-not [string]::IsNullOrWhiteSpace($afterLeaf)) {
-                            $deeperCandidate = Join-Path $foundPath $afterLeaf
-                            if (Test-Path $deeperCandidate) {
-                                $foundPath = $deeperCandidate
-                            }
+                        if (-not [string]::IsNullOrWhiteSpace($installLoc) -and (Test-Path $installLoc -PathType Container)) {
+                            $resolved = Resolve-MatchingCandidatePath $installLoc $fullSub $bareTarget
+                            Add-DetectedInstall 'steam' $(if ($resolved) { $resolved } else { $installLoc })
                         }
                     }
                 }
             }
 
-            # 2. If not found via Steam App ID, search Steam libraries and all drives using the configured Steam path
-            if ([string]::IsNullOrWhiteSpace($foundPath) -and -not [string]::IsNullOrWhiteSpace($subPath)) {
-                $steamSubStripped = $subPath -replace '^(SteamLibrary\\\\)?(steamapps\\\\)?(common\\\\)?', ''
-                $steamBasePaths = @()
-                $hcuSteam = (Get-ItemProperty -Path "HKCU:\\Software\\Valve\\Steam" -Name "SteamPath" -ErrorAction SilentlyContinue).SteamPath
-                if (-not [string]::IsNullOrWhiteSpace($hcuSteam)) { $steamBasePaths += $hcuSteam.Replace("/", "\\") }
-                $hklmSteamWow = (Get-ItemProperty -Path "HKLM:\\SOFTWARE\\WOW6432Node\\Valve\\Steam" -Name "InstallPath" -ErrorAction SilentlyContinue).InstallPath
-                if (-not [string]::IsNullOrWhiteSpace($hklmSteamWow)) { $steamBasePaths += $hklmSteamWow }
-                $steamBasePaths += "C:\\Program Files (x86)\\Steam"
-                $steamBasePaths += "C:\\Program Files\\Steam"
-                $steamBasePaths = $steamBasePaths | Select-Object -Unique | Where-Object { -not [string]::IsNullOrWhiteSpace($_) -and (Test-Path $_) }
+            $steamBasePaths = @()
+            $hcuSteam = (Get-ItemProperty -Path "HKCU:\\Software\\Valve\\Steam" -Name "SteamPath" -ErrorAction SilentlyContinue).SteamPath
+            if (-not [string]::IsNullOrWhiteSpace($hcuSteam)) { $steamBasePaths += $hcuSteam.Replace("/", "\\") }
+            $hklmSteam = (Get-ItemProperty -Path "HKLM:\\SOFTWARE\\Valve\\Steam" -Name "InstallPath" -ErrorAction SilentlyContinue).InstallPath
+            if (-not [string]::IsNullOrWhiteSpace($hklmSteam)) { $steamBasePaths += $hklmSteam }
+            $hklmSteamWow = (Get-ItemProperty -Path "HKLM:\\SOFTWARE\\WOW6432Node\\Valve\\Steam" -Name "InstallPath" -ErrorAction SilentlyContinue).InstallPath
+            if (-not [string]::IsNullOrWhiteSpace($hklmSteamWow)) { $steamBasePaths += $hklmSteamWow }
+            $steamBasePaths += "C:\\Program Files (x86)\\Steam"
+            $steamBasePaths += "C:\\Program Files\\Steam"
+            $steamBasePaths = $steamBasePaths | Select-Object -Unique | Where-Object { -not [string]::IsNullOrWhiteSpace($_) -and (Test-Path $_) }
 
-                foreach ($sp in $steamBasePaths) {
-                    $vdfPath = Join-Path $sp "steamapps\\libraryfolders.vdf"
-                    if (Test-Path $vdfPath) {
-                        $vdfContent = Get-Content -Path $vdfPath -Raw -ErrorAction SilentlyContinue
-                        if ($vdfContent) {
-                            $matches = [regex]::Matches($vdfContent, '"path"\\s+"([^"]+)"')
-                            foreach ($m in $matches) {
-                                $libPath = $m.Groups[1].Value.Replace("\\\\", "\\")
-                                if (Test-Path $libPath) {
-                                    $cand1 = Join-Path $libPath "steamapps\\common\\$steamSubStripped"
-                                    $cand2 = Join-Path $libPath $subPath
-                                    if (Test-Path $cand1) { $foundPath = $cand1; break }
-                                    if (Test-Path $cand2) { $foundPath = $cand2; break }
+            foreach ($sp in $steamBasePaths) {
+                $libs = @($sp)
+                $vdfPath = Join-Path $sp "steamapps\\libraryfolders.vdf"
+                if (Test-Path $vdfPath) {
+                    $vdfContent = Get-Content -Path $vdfPath -Raw -ErrorAction SilentlyContinue
+                    if ($vdfContent) {
+                        $vdfMatches = [regex]::Matches($vdfContent, '"path"\\s+"([^"]+)"')
+                        foreach ($m in $vdfMatches) {
+                            $libs += $m.Groups[1].Value.Replace("\\\\", "\\")
+                        }
+                    }
+                }
+                foreach ($libPath in ($libs | Select-Object -Unique)) {
+                    if ([string]::IsNullOrWhiteSpace($libPath) -or -not (Test-Path $libPath)) { continue }
+                    if (-not [string]::IsNullOrWhiteSpace($steamId)) {
+                        $acfPath = Join-Path $libPath "steamapps\\appmanifest_$steamId.acf"
+                        if (Test-Path $acfPath) {
+                            $acfContent = Get-Content -Path $acfPath -Raw -ErrorAction SilentlyContinue
+                            if ($acfContent -and ($acfContent -match '"installdir"\\s+"([^"]+)"')) {
+                                $expectedGamePath = Join-Path $libPath ("steamapps\\common\\" + $Matches[1])
+                                if (Test-Path $expectedGamePath -PathType Container) {
+                                    $resolved = Resolve-MatchingCandidatePath $expectedGamePath $fullSub $bareTarget
+                                    Add-DetectedInstall 'steam' $(if ($resolved) { $resolved } else { $expectedGamePath })
                                 }
                             }
                         }
                     }
-                    if (-not [string]::IsNullOrWhiteSpace($foundPath)) { break }
-                }
-
-                if ([string]::IsNullOrWhiteSpace($foundPath)) {
-                    $steamSearchDirs = @("", "SteamLibrary\\steamapps\\common", "Steam\\steamapps\\common", "Program Files (x86)\\Steam\\steamapps\\common", "Program Files\\Steam\\steamapps\\common", "Games\\Steam\\steamapps\\common")
-                    foreach ($drive in $drives) {
-                        foreach ($sDir in $steamSearchDirs) {
-                            $base = if ([string]::IsNullOrWhiteSpace($sDir)) { $drive } else { Join-Path $drive $sDir }
-                            $candA = Join-Path $base $subPath
-                            if (Test-Path $candA) { $foundPath = $candA; break }
-                            if ($steamSubStripped -ne $subPath) {
-                                $candB = Join-Path $base $steamSubStripped
-                                if (Test-Path $candB) { $foundPath = $candB; break }
-                            }
-                        }
-                        if (-not [string]::IsNullOrWhiteSpace($foundPath)) { break }
+                    if (-not [string]::IsNullOrWhiteSpace($bareTarget)) {
+                        Add-DetectedInstall 'steam' (Join-Path $libPath ("steamapps\\common\\" + $bareTarget))
+                    }
+                    if (-not [string]::IsNullOrWhiteSpace($fullSub)) {
+                        Add-DetectedInstall 'steam' (Join-Path $libPath $fullSub)
                     }
                 }
             }
-        } else {
-            # Search for Xbox, Ubisoft, Epic, GOG, EA across all drives
-            if (-not [string]::IsNullOrWhiteSpace($subPath)) {
-                $platDirs = switch ($plat) {
-                    'xbox'    { @("", "XboxGames", "Games", "PCGames", "Program Files\\ModifiableWindowsApps", "Xgames", "Hry") }
-                    'ubisoft' { @("", "Ubisoft\\Ubisoft Game Launcher\\games", "Program Files (x86)\\Ubisoft\\Ubisoft Game Launcher\\games", "Program Files\\Ubisoft\\Ubisoft Game Launcher\\games", "Games", "Hry") }
-                    'epic'    { @("", "Epic Games", "Program Files\\Epic Games", "Program Files (x86)\\Epic Games", "Games", "Hry") }
-                    'gog'     { @("", "GOG Galaxy\\Games", "Program Files (x86)\\GOG Galaxy\\Games", "Program Files\\GOG Galaxy\\Games", "GOG Games", "Games", "Hry") }
-                    'ea'      { @("", "EA Games", "Program Files\\EA Games", "Program Files (x86)\\Origin Games", "Origin Games", "Games", "Hry") }
-                    default   { @("", "XboxGames", "Games", "Hry", "Program Files", "Program Files (x86)") }
-                }
 
-                foreach ($drive in $drives) {
-                    foreach ($gDir in $platDirs) {
-                        $base = if ([string]::IsNullOrWhiteSpace($gDir)) { $drive } else { Join-Path $drive $gDir }
-                        $testPath = Join-Path $base $subPath
-                        if (Test-Path $testPath) {
-                            $isValidGameDir = $false
-                            try {
-                                $anyFile = Get-ChildItem -Path $testPath -File -Recurse -Depth 3 -ErrorAction SilentlyContinue | Select-Object -First 1
-                                if ($null -ne $anyFile) { $isValidGameDir = $true }
-                            } catch { }
-                            if ($isValidGameDir) {
-                                $foundPath = $testPath
-                                break
-                            }
-                        }
-                    }
-                    if (-not [string]::IsNullOrWhiteSpace($foundPath)) { break }
-                }
-
-                # Check Get-AppxPackage for Xbox if not found on drives
-                if ([string]::IsNullOrWhiteSpace($foundPath) -and $plat -eq 'xbox') {
+            Search-DrivesAndFirstLevel 'steam' $fullSub $bareTarget @(
+                "Program Files (x86)\\Steam\\steamapps\\common",
+                "Program Files\\Steam\\steamapps\\common",
+                "SteamLibrary\\steamapps\\common",
+                "Steam\\steamapps\\common",
+                "Games\\SteamLibrary\\steamapps\\common",
+                "Games\\Steam\\steamapps\\common"
+            )
+        }
+        elseif ($plat -eq 'epic') {
+            $epicManifestDir = Join-Path ([Environment]::GetFolderPath('CommonApplicationData')) "Epic\\EpicGamesLauncher\\Data\\Manifests"
+            if (Test-Path $epicManifestDir -PathType Container) {
+                Get-ChildItem -Path $epicManifestDir -Filter "*.item" -File -ErrorAction SilentlyContinue | ForEach-Object {
                     try {
-                        $appxLeaf = Split-Path $subPath -Leaf
-                        if ($appxLeaf -ieq 'Content' -and ($subPath -match '\\\\')) {
-                            $appxLeaf = Split-Path (Split-Path $subPath -Parent) -Leaf
-                        }
-                        if ([string]::IsNullOrWhiteSpace($appxLeaf)) { $appxLeaf = $subPath }
-                        $cleanSearch = ($appxLeaf -replace "[^a-zA-Z0-9]", "*")
-                        $packages = Get-AppxPackage -Name "*$cleanSearch*" -ErrorAction SilentlyContinue
-                        foreach ($pkg in $packages) {
-                            if (-not [string]::IsNullOrWhiteSpace($pkg.InstallLocation) -and (Test-Path $pkg.InstallLocation)) {
-                                if ($subPath.EndsWith("\\Content", [System.StringComparison]::OrdinalIgnoreCase)) {
-                                    $contentSub = Join-Path $pkg.InstallLocation "Content"
-                                    if (Test-Path $contentSub) {
-                                        $foundPath = $contentSub
-                                        break
-                                    }
-                                }
-                                $foundPath = $pkg.InstallLocation
-                                break
-                            }
+                        $txt = Get-Content -Path $_.FullName -Raw -ErrorAction SilentlyContinue
+                        if ($txt -and ($txt -match '"InstallLocation"\\s*:\\s*"([^"]+)"')) {
+                            $loc = $Matches[1].Replace("\\\\", "\\").Replace("/", "\\")
+                            $resolved = Resolve-MatchingCandidatePath $loc $fullSub $bareTarget
+                            if ($resolved) { Add-DetectedInstall 'epic' $resolved }
                         }
                     } catch { }
                 }
             }
+            Search-DrivesAndFirstLevel 'epic' $fullSub $bareTarget @(
+                "Epic Games",
+                "Program Files\\Epic Games",
+                "Program Files (x86)\\Epic Games",
+                "Games\\Epic Games"
+            )
+        }
+        elseif ($plat -eq 'gog') {
+            foreach ($gogReg in @("HKLM:\\SOFTWARE\\WOW6432Node\\GOG.com\\Games", "HKLM:\\SOFTWARE\\GOG.com\\Games")) {
+                if (Test-Path $gogReg) {
+                    Get-ChildItem -Path $gogReg -ErrorAction SilentlyContinue | ForEach-Object {
+                        try {
+                            $props = Get-ItemProperty -Path $_.PSPath -ErrorAction SilentlyContinue
+                            foreach ($valName in @('path', 'PATH', 'workingDir')) {
+                                $loc = $props.$valName
+                                if (-not [string]::IsNullOrWhiteSpace($loc)) {
+                                    $resolved = Resolve-MatchingCandidatePath $loc $fullSub $bareTarget
+                                    if ($resolved) { Add-DetectedInstall 'gog' $resolved }
+                                }
+                            }
+                        } catch { }
+                    }
+                }
+            }
+            Search-DrivesAndFirstLevel 'gog' $fullSub $bareTarget @(
+                "GOG Games",
+                "GOG Galaxy\\Games",
+                "Program Files (x86)\\GOG Galaxy\\Games",
+                "Program Files\\GOG Galaxy\\Games",
+                "Games\\GOG Games",
+                "Games"
+            )
+        }
+        elseif ($plat -eq 'xbox') {
+            Search-DrivesAndFirstLevel 'xbox' $fullSub $bareTarget @(
+                "XboxGames",
+                "Games\\XboxGames",
+                "Program Files\\ModifiableWindowsApps",
+                "PCGames",
+                "Xgames"
+            )
+            try {
+                $appxLeaf = Split-Path $bareTarget -Leaf
+                if ($appxLeaf -ieq 'Content' -and ($bareTarget -match '\\\\')) {
+                    $appxLeaf = Split-Path (Split-Path $bareTarget -Parent) -Leaf
+                }
+                if (-not [string]::IsNullOrWhiteSpace($appxLeaf)) {
+                    $cleanSearch = ($appxLeaf -replace "[^a-zA-Z0-9]", "*")
+                    $packages = Get-AppxPackage -Name "*$cleanSearch*" -ErrorAction SilentlyContinue
+                    foreach ($pkg in $packages) {
+                        if (-not [string]::IsNullOrWhiteSpace($pkg.InstallLocation) -and (Test-Path $pkg.InstallLocation -PathType Container)) {
+                            if ($bareTarget.EndsWith("\\Content", [System.StringComparison]::OrdinalIgnoreCase)) {
+                                $contentSub = Join-Path $pkg.InstallLocation "Content"
+                                if (Test-Path $contentSub -PathType Container) {
+                                    Add-DetectedInstall 'xbox' $contentSub
+                                    continue
+                                }
+                            }
+                            Add-DetectedInstall 'xbox' $pkg.InstallLocation
+                        }
+                    }
+                }
+            } catch { }
+        }
+        elseif ($plat -eq 'ubisoft') {
+            foreach ($ubiReg in @("HKLM:\\SOFTWARE\\WOW6432Node\\Ubisoft\\Launcher\\Installs", "HKLM:\\SOFTWARE\\Ubisoft\\Launcher\\Installs")) {
+                if (Test-Path $ubiReg) {
+                    Get-ChildItem -Path $ubiReg -ErrorAction SilentlyContinue | ForEach-Object {
+                        try {
+                            $loc = (Get-ItemProperty -Path $_.PSPath -Name "InstallDir" -ErrorAction SilentlyContinue).InstallDir
+                            if (-not [string]::IsNullOrWhiteSpace($loc)) {
+                                $resolved = Resolve-MatchingCandidatePath $loc $fullSub $bareTarget
+                                if ($resolved) { Add-DetectedInstall 'ubisoft' $resolved }
+                            }
+                        } catch { }
+                    }
+                }
+            }
+            Search-DrivesAndFirstLevel 'ubisoft' $fullSub $bareTarget @(
+                "Program Files (x86)\\Ubisoft\\Ubisoft Game Launcher\\games",
+                "Program Files\\Ubisoft\\Ubisoft Game Launcher\\games",
+                "Ubisoft\\Ubisoft Game Launcher\\games",
+                "Ubisoft Game Launcher\\games"
+            )
+        }
+        elseif ($plat -eq 'ea') {
+            foreach ($eaReg in @("HKLM:\\SOFTWARE\\WOW6432Node\\EA Games", "HKLM:\\SOFTWARE\\EA Games", "HKLM:\\SOFTWARE\\WOW6432Node\\Origin Games", "HKLM:\\SOFTWARE\\Origin Games")) {
+                if (Test-Path $eaReg) {
+                    Get-ChildItem -Path $eaReg -ErrorAction SilentlyContinue | ForEach-Object {
+                        try {
+                            $props = Get-ItemProperty -Path $_.PSPath -ErrorAction SilentlyContinue
+                            foreach ($valName in @('Install Dir', 'InstallLocation')) {
+                                $loc = $props.$valName
+                                if (-not [string]::IsNullOrWhiteSpace($loc)) {
+                                    $resolved = Resolve-MatchingCandidatePath $loc $fullSub $bareTarget
+                                    if ($resolved) { Add-DetectedInstall 'ea' $resolved }
+                                }
+                            }
+                        } catch { }
+                    }
+                }
+            }
+            Search-DrivesAndFirstLevel 'ea' $fullSub $bareTarget @(
+                "EA Games",
+                "Program Files\\EA Games",
+                "Program Files (x86)\\Origin Games",
+                "Origin Games"
+            )
         }
     }
 
-    if (-not [string]::IsNullOrWhiteSpace($foundPath) -and (Test-Path $foundPath)) {
-        $PathTextBox.Text = $foundPath
+    function Sync-DetectedInstallSelection {
+        if (-not $script:detectedChipBorders -or $script:detectedChipBorders.Count -eq 0 -or -not $PathTextBox) { return }
+        $cur = Normalize-DirPath $PathTextBox.Text
+        $accentColor = [System.Windows.Media.ColorConverter]::ConvertFromString("${eColorAccent}")
+        $accentBrush = New-Object System.Windows.Media.SolidColorBrush($accentColor)
+        $activeBg = New-Object System.Windows.Media.SolidColorBrush([System.Windows.Media.Color]::FromArgb(46, $accentColor.R, $accentColor.G, $accentColor.B))
+        $surfaceBrush = New-Object System.Windows.Media.SolidColorBrush([System.Windows.Media.ColorConverter]::ConvertFromString("${eColorSurface}"))
+        $mutedBorder = New-Object System.Windows.Media.SolidColorBrush([System.Windows.Media.Color]::FromArgb(64, 255, 255, 255))
+        foreach ($chip in $script:detectedChipBorders) {
+            $cPath = [string]$chip.Tag
+            if (-not [string]::IsNullOrEmpty($cPath) -and $cPath.Equals($cur, [System.StringComparison]::OrdinalIgnoreCase)) {
+                $chip.BorderBrush = $accentBrush
+                $chip.Background = $activeBg
+                $chip.Opacity = 1.0
+            } else {
+                $chip.BorderBrush = $mutedBorder
+                $chip.Background = $surfaceBrush
+                $chip.Opacity = 0.84
+            }
+        }
+    }
+
+    if ($script:detectedInstalls.Count -gt 0 -and $PathTextBox) {
+        $PathTextBox.Text = $script:detectedInstalls[0].Path
+    }
+
+    if ($script:detectedInstalls.Count -ge 2 -and $DetectedInstallsContainer -and $DetectedInstallsPanel) {
+        if ($DetectedInstallsLabel) {
+            $DetectedInstallsLabel.Text = "${language === 'cz' ? 'Nalezené instalace' : 'Nájdené inštalácie'} ($($script:detectedInstalls.Count)):"
+        }
+        $mainTxtBrush = New-Object System.Windows.Media.SolidColorBrush([System.Windows.Media.ColorConverter]::ConvertFromString("${eColorMain}"))
+        foreach ($item in $script:detectedInstalls) {
+            $pCode = $item.Platform
+            $pLabel = switch ($pCode) { 'steam' { 'STEAM' } 'xbox' { 'XBOX' } 'ubisoft' { 'UBISOFT' } 'epic' { 'EPIC' } 'gog' { 'GOG' } 'ea' { 'EA' } default { $pCode.ToUpper() } }
+            $pBgHex = switch ($pCode) { 'steam' { '#1A2B3C' } 'xbox' { '#107C10' } 'ubisoft' { '#0070FF' } 'epic' { '#2A2A2A' } 'gog' { '#5C2F82' } 'ea' { '#FF4747' } default { '#333333' } }
+            $pFgHex = if ($pCode -eq 'steam') { '#66C0F4' } else { '#FFFFFF' }
+
+            $chip = New-Object System.Windows.Controls.Border
+            $chip.Tag = $item.Path
+            $chip.CornerRadius = New-Object System.Windows.CornerRadius(5)
+            $chip.BorderThickness = New-Object System.Windows.Thickness(1)
+            $chip.Padding = New-Object System.Windows.Thickness(5, 3, 7, 3)
+            $chip.Margin = New-Object System.Windows.Thickness(0, 0, 6, 0)
+            $chip.Cursor = [System.Windows.Input.Cursors]::Hand
+            $chip.SnapsToDevicePixels = $true
+            $chip.ToolTip = ($pLabel + ": " + $item.Path)
+
+            $sp = New-Object System.Windows.Controls.StackPanel
+            $sp.Orientation = [System.Windows.Controls.Orientation]::Horizontal
+            $sp.VerticalAlignment = [System.Windows.VerticalAlignment]::Center
+
+            $badge = New-Object System.Windows.Controls.Border
+            $badge.CornerRadius = New-Object System.Windows.CornerRadius(3)
+            $badge.Padding = New-Object System.Windows.Thickness(4, 1, 4, 1)
+            $badge.Margin = New-Object System.Windows.Thickness(0, 0, 5, 0)
+            $badge.Background = New-Object System.Windows.Media.SolidColorBrush([System.Windows.Media.ColorConverter]::ConvertFromString($pBgHex))
+            $bTxt = New-Object System.Windows.Controls.TextBlock
+            $bTxt.Text = $pLabel
+            $bTxt.FontSize = 8
+            $bTxt.FontWeight = [System.Windows.FontWeights]::Bold
+            $bTxt.Foreground = New-Object System.Windows.Media.SolidColorBrush([System.Windows.Media.ColorConverter]::ConvertFromString($pFgHex))
+            $badge.Child = $bTxt
+
+            $pathTxt = New-Object System.Windows.Controls.TextBlock
+            $pathTxt.Text = $item.Path
+            $pathTxt.FontSize = 10
+            $pathTxt.Foreground = $mainTxtBrush
+            $pathTxt.MaxWidth = 175
+            $pathTxt.TextTrimming = [System.Windows.TextTrimming]::CharacterEllipsis
+            $pathTxt.VerticalAlignment = [System.Windows.VerticalAlignment]::Center
+
+            [void]$sp.Children.Add($badge)
+            [void]$sp.Children.Add($pathTxt)
+            $chip.Child = $sp
+
+            $chip.Add_MouseLeftButtonDown({
+                param($sender, $e)
+                $e.Handled = $true
+                if ($PathTextBox -and $sender.Tag) {
+                    $PathTextBox.Text = [string]$sender.Tag
+                    Sync-DetectedInstallSelection
+                }
+            })
+            $chip.Add_MouseEnter({
+                param($sender, $e)
+                if ($sender) { $sender.Opacity = 1.0 }
+            })
+            $chip.Add_MouseLeave({ Sync-DetectedInstallSelection })
+
+            [void]$script:detectedChipBorders.Add($chip)
+            [void]$DetectedInstallsPanel.Children.Add($chip)
+        }
+        $DetectedInstallsContainer.Visibility = "Visible"
+        Sync-DetectedInstallSelection
+        $PathTextBox.Add_TextChanged({ Sync-DetectedInstallSelection })
     }
     ` : ''}
 
@@ -2661,10 +2936,43 @@ try {
     }
 
     $BrowseButton.Add_Click({
-        $folderBrowser = New-Object System.Windows.Forms.FolderBrowserDialog
-        $folderBrowser.Description = "${t.scriptBrowseTitle}"
-        if ($folderBrowser.ShowDialog() -eq [System.Windows.Forms.DialogResult]::OK) {
-            $PathTextBox.Text = $folderBrowser.SelectedPath
+        try {
+            $dlg = New-Object Microsoft.Win32.OpenFileDialog
+            $dlg.Title = "${t.scriptBrowseTitle}"
+            $dlg.ValidateNames = $false
+            $dlg.CheckFileExists = $false
+            $dlg.CheckPathExists = $true
+            $dlg.FileName = "${language === 'cz' ? 'Vybrat tuto složku' : 'Vybrať tento priečinok'}"
+            $dlg.Filter = "${language === 'cz' ? 'Složky|*.this.directory' : 'Priečinky|*.this.directory'}"
+            $curDir = ""
+            if ($PathTextBox -and -not [string]::IsNullOrWhiteSpace($PathTextBox.Text)) {
+                $curDir = $PathTextBox.Text.Trim()
+                while (-not [string]::IsNullOrWhiteSpace($curDir) -and -not (Test-Path $curDir -PathType Container)) {
+                    $parentDir = Split-Path -Path $curDir -Parent -ErrorAction SilentlyContinue
+                    if ([string]::IsNullOrWhiteSpace($parentDir) -or ($parentDir -eq $curDir)) { $curDir = ""; break }
+                    $curDir = $parentDir
+                }
+            }
+            if (-not [string]::IsNullOrWhiteSpace($curDir) -and (Test-Path $curDir -PathType Container)) {
+                $dlg.InitialDirectory = $curDir
+            }
+            if ($dlg.ShowDialog($Form) -eq $true) {
+                $picked = $dlg.FileName
+                if (Test-Path $picked -PathType Container) {
+                    $PathTextBox.Text = $picked
+                } else {
+                    $pickedDir = Split-Path -Path $picked -Parent
+                    if (-not [string]::IsNullOrWhiteSpace($pickedDir) -and (Test-Path $pickedDir -PathType Container)) {
+                        $PathTextBox.Text = $pickedDir
+                    }
+                }
+            }
+        } catch {
+            $folderBrowser = New-Object System.Windows.Forms.FolderBrowserDialog
+            $folderBrowser.Description = "${t.scriptBrowseTitle}"
+            if ($folderBrowser.ShowDialog() -eq [System.Windows.Forms.DialogResult]::OK) {
+                $PathTextBox.Text = $folderBrowser.SelectedPath
+            }
         }
     })
 

@@ -821,6 +821,12 @@ export function generateNativeCSharpWpfCode(opts: NativeCSharpOptions): string {
                         <TextBox Name="PathTextBox" Grid.Column="0" Height="32" FontSize="12" VerticalContentAlignment="Center" Background="${eColorSurface}" Foreground="${eColorMain}" BorderBrush="${accentHover}" BorderThickness="1" Padding="8,0,8,0"/>
                         <Button Name="BrowseButton" Content="${escapeXml(t.scriptBrowse || 'Prehľadávať...')}" Grid.Column="1" Width="100" Margin="10,0,0,0" Background="${accentHover}" Foreground="${eColorButton}" BorderThickness="0" Cursor="Hand" FontSize="11" Height="32"/>
                     </Grid>
+                    <StackPanel Name="DetectedInstallsContainer" Visibility="Collapsed" Margin="0,6,0,0">
+                        <TextBlock Name="DetectedInstallsLabel" Text="${escapeXml(opts.language === 'cz' ? 'Nalezené instalace:' : 'Nájdené inštalácie:')}" FontSize="10" Foreground="${eColorSecondary}" Margin="0,0,0,3"/>
+                        <ScrollViewer HorizontalScrollBarVisibility="Auto" VerticalScrollBarVisibility="Disabled">
+                            <StackPanel Name="DetectedInstallsPanel" Orientation="Horizontal"/>
+                        </ScrollViewer>
+                    </StackPanel>
                 </StackPanel>
 
                 <StackPanel Grid.Row="2" VerticalAlignment="Bottom">
@@ -956,12 +962,14 @@ using System.IO;
 using System.IO.Compression;
 using System.Media;
 using System.Reflection;
+using System.Runtime.InteropServices;
 using System.Text;
 using System.Text.RegularExpressions;
 using System.Threading;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Input;
+using System.Windows.Interop;
 using System.Windows.Markup;
 using System.Windows.Media;
 using System.Windows.Media.Animation;
@@ -981,6 +989,180 @@ namespace AegisNativeInstaller
         {
             Platform = platform;
             SubPath = subPath;
+        }
+    }
+
+    internal sealed class DetectedInstallation
+    {
+        public string Platform;
+        public string Path;
+        public DetectedInstallation(string platform, string path)
+        {
+            Platform = platform;
+            Path = path;
+        }
+    }
+
+    internal static class ModernFolderPicker
+    {
+        private const uint FOS_NOCHANGEDIR = 0x00000008u;
+        private const uint FOS_PICKFOLDERS = 0x00000020u;
+        private const uint FOS_FORCEFILESYSTEM = 0x00000040u;
+        private const uint FOS_PATHMUSTEXIST = 0x00000800u;
+        private const uint SIGDN_FILESYSPATH = 0x80058000u;
+        private const int ERROR_CANCELLED = unchecked((int)0x800704C7);
+
+        [ComImport]
+        [Guid("DC1C5A9C-E88A-4dde-A5A1-60F82A20AEF7")]
+        private class FileOpenDialogCom
+        {
+        }
+
+        [ComImport]
+        [Guid("42f85136-db7e-439c-85f1-e4075d135fc8")]
+        [InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+        private interface IFileDialog
+        {
+            [PreserveSig] int Show(IntPtr hwndOwner);
+            [PreserveSig] int SetFileTypes(uint cFileTypes, IntPtr rgFilterSpec);
+            [PreserveSig] int SetFileTypeIndex(uint iFileType);
+            [PreserveSig] int GetFileTypeIndex(out uint piFileType);
+            [PreserveSig] int Advise(IntPtr pfde, out uint pdwCookie);
+            [PreserveSig] int Unadvise(uint dwCookie);
+            [PreserveSig] int SetOptions(uint fos);
+            [PreserveSig] int GetOptions(out uint pfos);
+            [PreserveSig] int SetDefaultFolder(IShellItem psi);
+            [PreserveSig] int SetFolder(IShellItem psi);
+            [PreserveSig] int GetFolder(out IShellItem ppsi);
+            [PreserveSig] int GetCurrentSelection(out IShellItem ppsi);
+            [PreserveSig] int SetFileName([MarshalAs(UnmanagedType.LPWStr)] string pszName);
+            [PreserveSig] int GetFileName([MarshalAs(UnmanagedType.LPWStr)] out string pszName);
+            [PreserveSig] int SetTitle([MarshalAs(UnmanagedType.LPWStr)] string pszTitle);
+            [PreserveSig] int SetOkButtonLabel([MarshalAs(UnmanagedType.LPWStr)] string pszText);
+            [PreserveSig] int SetFileNameLabel([MarshalAs(UnmanagedType.LPWStr)] string pszLabel);
+            [PreserveSig] int GetResult(out IShellItem ppsi);
+            [PreserveSig] int AddPlace(IShellItem psi, int alignment);
+            [PreserveSig] int SetDefaultExtension([MarshalAs(UnmanagedType.LPWStr)] string pszDefaultExtension);
+            [PreserveSig] int Close(int hr);
+            [PreserveSig] int SetClientGuid(ref Guid guid);
+            [PreserveSig] int ClearClientData();
+            [PreserveSig] int SetFilter(IntPtr pFilter);
+        }
+
+        [ComImport]
+        [Guid("43826d1e-e718-42ee-bc55-a1e261c37bfe")]
+        [InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+        private interface IShellItem
+        {
+            [PreserveSig] int BindToHandler(IntPtr pbc, ref Guid bhid, ref Guid riid, out IntPtr ppv);
+            [PreserveSig] int GetParent(out IShellItem ppsi);
+            [PreserveSig] int GetDisplayName(uint sigdnName, [MarshalAs(UnmanagedType.LPWStr)] out string ppszName);
+            [PreserveSig] int GetAttributes(uint sfgaoMask, out uint psfgaoAttribs);
+            [PreserveSig] int Compare(IShellItem psi, uint hint, out int piOrder);
+        }
+
+        [DllImport("shell32.dll", CharSet = CharSet.Unicode, PreserveSig = true)]
+        private static extern int SHCreateItemFromParsingName(
+            [MarshalAs(UnmanagedType.LPWStr)] string pszPath,
+            IntPtr pbc,
+            [MarshalAs(UnmanagedType.LPStruct)] Guid riid,
+            [MarshalAs(UnmanagedType.Interface)] out IShellItem ppv);
+
+        private static string ResolveNearestExistingDir(string path)
+        {
+            try
+            {
+                string cur = (path ?? "").Trim();
+                while (!string.IsNullOrEmpty(cur) && !Directory.Exists(cur))
+                {
+                    string parent = Path.GetDirectoryName(cur);
+                    if (string.IsNullOrEmpty(parent) || string.Equals(parent, cur, StringComparison.OrdinalIgnoreCase))
+                    {
+                        cur = "";
+                        break;
+                    }
+                    cur = parent;
+                }
+                return cur;
+            }
+            catch
+            {
+                return "";
+            }
+        }
+
+        public static string PickFolder(Window owner, string title, string okButtonLabel, string initialPath)
+        {
+            string startDir = ResolveNearestExistingDir(initialPath);
+            IFileDialog dialog = null;
+            IShellItem initialItem = null;
+            IShellItem resultItem = null;
+            try
+            {
+                dialog = (IFileDialog)new FileOpenDialogCom();
+                uint options;
+                dialog.GetOptions(out options);
+                options |= FOS_PICKFOLDERS | FOS_FORCEFILESYSTEM | FOS_NOCHANGEDIR | FOS_PATHMUSTEXIST;
+                dialog.SetOptions(options);
+
+                if (!string.IsNullOrEmpty(title))
+                {
+                    dialog.SetTitle(title);
+                }
+                if (!string.IsNullOrEmpty(okButtonLabel))
+                {
+                    dialog.SetOkButtonLabel(okButtonLabel);
+                }
+                if (!string.IsNullOrEmpty(startDir))
+                {
+                    Guid shellItemIid = new Guid("43826d1e-e718-42ee-bc55-a1e261c37bfe");
+                    int hrItem = SHCreateItemFromParsingName(startDir, IntPtr.Zero, shellItemIid, out initialItem);
+                    if (hrItem == 0 && initialItem != null)
+                    {
+                        dialog.SetFolder(initialItem);
+                    }
+                }
+
+                IntPtr hwndOwner = owner != null ? new WindowInteropHelper(owner).Handle : IntPtr.Zero;
+                int hrShow = dialog.Show(hwndOwner);
+                if (hrShow == 0)
+                {
+                    if (dialog.GetResult(out resultItem) == 0 && resultItem != null)
+                    {
+                        string selectedPath;
+                        if (resultItem.GetDisplayName(SIGDN_FILESYSPATH, out selectedPath) == 0)
+                        {
+                            return selectedPath;
+                        }
+                    }
+                    return null;
+                }
+                if (hrShow == ERROR_CANCELLED)
+                {
+                    return null;
+                }
+            }
+            catch
+            {
+                // Fallback to classic WinForms dialog only if COM Explorer dialog fails to initialize
+                using (WinForms.FolderBrowserDialog dlg = new WinForms.FolderBrowserDialog())
+                {
+                    dlg.Description = title ?? "";
+                    if (!string.IsNullOrEmpty(startDir) && Directory.Exists(startDir))
+                        dlg.SelectedPath = startDir;
+                    if (dlg.ShowDialog() == WinForms.DialogResult.OK)
+                    {
+                        return dlg.SelectedPath;
+                    }
+                }
+            }
+            finally
+            {
+                try { if (resultItem != null) Marshal.ReleaseComObject(resultItem); } catch { }
+                try { if (initialItem != null) Marshal.ReleaseComObject(initialItem); } catch { }
+                try { if (dialog != null) Marshal.ReleaseComObject(dialog); } catch { }
+            }
+            return null;
         }
     }
 
@@ -1062,6 +1244,11 @@ ${csPlatformEntries}
         private static FrameworkElement _changelogCardBorder;
         private static UIElement _thankYouOverlay;
         private static FrameworkElement _thankYouContent;
+        private static StackPanel _detectedInstallsContainer;
+        private static TextBlock _detectedInstallsLabel;
+        private static StackPanel _detectedInstallsPanel;
+        private static readonly List<Border> _detectedChipBorders = new List<Border>();
+        private static readonly List<DetectedInstallation> _detectedInstallations = new List<DetectedInstallation>();
         private static readonly Dictionary<UIElement, DispatcherTimer> _overlayHideTimers = new Dictionary<UIElement, DispatcherTimer>();
         private static readonly List<UIElement> _activeOverlays = new List<UIElement>();
         private static MemoryStream _clickSoundStream;
@@ -1069,6 +1256,9 @@ ${csPlatformEntries}
         private static bool _isInstalledDone = false;
         private static bool _isBusy = false;
         private static bool _isClosing = false;
+        private static readonly string MsgDetectedInstalls = "${escapeCSharpString(isCz ? 'Nalezené instalace ({0}):' : 'Nájdené inštalácie ({0}):')}";
+        private static readonly string SurfaceHex = "${escapeCSharpString(eColorSurface)}";
+        private static readonly string MainTextHex = "${escapeCSharpString(eColorMain)}";
 
         private static readonly string WindowXaml = @"${escapeCSharpVerbatim(xamlMarkup)}";
 
@@ -1124,6 +1314,9 @@ ${csPlatformEntries}
             _changelogCardBorder = _window.FindName("ChangelogCardBorder") as FrameworkElement;
             _thankYouOverlay = _window.FindName("ThankYouOverlay") as UIElement;
             _thankYouContent = _window.FindName("ThankYouContent") as FrameworkElement;
+            _detectedInstallsContainer = _window.FindName("DetectedInstallsContainer") as StackPanel;
+            _detectedInstallsLabel = _window.FindName("DetectedInstallsLabel") as TextBlock;
+            _detectedInstallsPanel = _window.FindName("DetectedInstallsPanel") as StackPanel;
         }
 
         private static byte[] ReadEntryFromEmbeddedZip(string expectedEntryName)
@@ -1878,23 +2071,28 @@ ${csPlatformEntries}
 
             if (_pathTextBox != null)
             {
-                _pathTextBox.TextChanged += delegate { CheckExistingInstallation(); };
+                _pathTextBox.TextChanged += delegate
+                {
+                    CheckExistingInstallation();
+                    SyncDetectedInstallSelection();
+                };
             }
 
             if (_browseButton != null)
             {
                 _browseButton.Click += delegate
                 {
-                    using (WinForms.FolderBrowserDialog dlg = new WinForms.FolderBrowserDialog())
+                    string currentPath = _pathTextBox != null ? _pathTextBox.Text : "";
+                    string picked = ModernFolderPicker.PickFolder(
+                        _window,
+                        MsgSelectFolder,
+                        "${isCz ? 'Vybrat složku' : 'Vybrať priečinok'}",
+                        currentPath
+                    );
+                    if (!string.IsNullOrEmpty(picked) && _pathTextBox != null)
                     {
-                        dlg.Description = MsgSelectFolder;
-                        if (_pathTextBox != null && Directory.Exists(_pathTextBox.Text))
-                            dlg.SelectedPath = _pathTextBox.Text;
-                        if (dlg.ShowDialog() == WinForms.DialogResult.OK && _pathTextBox != null)
-                        {
-                            _pathTextBox.Text = dlg.SelectedPath;
-                            CheckExistingInstallation();
-                        }
+                        _pathTextBox.Text = picked;
+                        CheckExistingInstallation();
                     }
                 };
             }
@@ -2402,196 +2600,812 @@ ${csPlatformEntries}
             if (!_isInstalledDone) _installButton.Content = MsgInstall;
         }
 
-        private static void AutoDetectGamePath()
+        private static string NormalizeDirPath(string path)
         {
-            if (PlatformSearchConfigs.Length == 0 && string.IsNullOrWhiteSpace(SteamAppId)) return;
-            string found = "";
-            DriveInfo[] drives = DriveInfo.GetDrives();
-
-            for (int c = 0; c < PlatformSearchConfigs.Length; c++)
+            if (string.IsNullOrWhiteSpace(path)) return "";
+            string p = path.Trim().Replace('/', '\\\\');
+            while (p.Length > 3 && p.EndsWith("\\\\"))
             {
-                if (!string.IsNullOrWhiteSpace(found)) break;
-                PlatformConfig cfg = PlatformSearchConfigs[c];
-                string plat = cfg.Platform;
-                string subPath = cfg.SubPath;
-
-                if (plat == "steam")
-                {
-                    found = TryFindSteamByAppId(SteamAppId);
-                    if (string.IsNullOrWhiteSpace(found) && !string.IsNullOrWhiteSpace(subPath))
-                    {
-                        found = SearchSubPathOnDrives(drives, subPath, new string[]
-                        {
-                            "Program Files (x86)\\\\Steam\\\\steamapps\\\\common",
-                            "Program Files\\\\Steam\\\\steamapps\\\\common",
-                            "SteamLibrary\\\\steamapps\\\\common",
-                            "Steam\\\\steamapps\\\\common",
-                            "Games\\\\SteamLibrary\\\\steamapps\\\\common"
-                        });
-                    }
-                }
-                else if (plat == "xbox" && !string.IsNullOrWhiteSpace(subPath))
-                {
-                    found = SearchSubPathOnDrives(drives, subPath, new string[] { "XboxGames", "Games\\\\XboxGames" });
-                }
-                else if (plat == "ubisoft" && !string.IsNullOrWhiteSpace(subPath))
-                {
-                    found = SearchSubPathOnDrives(drives, subPath, new string[]
-                    {
-                        "Program Files (x86)\\\\Ubisoft\\\\Ubisoft Game Launcher\\\\games",
-                        "Program Files\\\\Ubisoft\\\\Ubisoft Game Launcher\\\\games",
-                        "Ubisoft\\\\Ubisoft Game Launcher\\\\games",
-                        "Ubisoft Game Launcher\\\\games"
-                    });
-                }
-                else if (plat == "epic" && !string.IsNullOrWhiteSpace(subPath))
-                {
-                    found = SearchSubPathOnDrives(drives, subPath, new string[]
-                    {
-                        "Program Files\\\\Epic Games",
-                        "Program Files (x86)\\\\Epic Games",
-                        "Epic Games",
-                        "Games\\\\Epic Games"
-                    });
-                }
-                else if (plat == "gog" && !string.IsNullOrWhiteSpace(subPath))
-                {
-                    found = SearchSubPathOnDrives(drives, subPath, new string[]
-                    {
-                        "Program Files (x86)\\\\GOG Galaxy\\\\Games",
-                        "GOG Games",
-                        "Games\\\\GOG Games"
-                    });
-                }
-                else if (plat == "ea" && !string.IsNullOrWhiteSpace(subPath))
-                {
-                    found = SearchSubPathOnDrives(drives, subPath, new string[]
-                    {
-                        "Program Files\\\\EA Games",
-                        "Program Files (x86)\\\\Origin Games",
-                        "EA Games"
-                    });
-                }
+                p = p.Substring(0, p.Length - 1);
             }
-
-            if (!string.IsNullOrWhiteSpace(found) && _pathTextBox != null)
-            {
-                _pathTextBox.Text = found;
-                CheckExistingInstallation();
-            }
+            return p;
         }
 
-        private static string SearchSubPathOnDrives(DriveInfo[] drives, string subPath, string[] roots)
+        private static string StripLauncherPrefix(string rawSubPath)
         {
-            for (int d = 0; d < drives.Length; d++)
+            if (string.IsNullOrWhiteSpace(rawSubPath)) return "";
+            string s = rawSubPath.Trim().Replace('/', '\\\\');
+            if (s.Length >= 2 && char.IsLetter(s[0]) && s[1] == ':')
             {
-                try
+                s = s.Substring(2);
+            }
+            s = s.TrimStart('\\\\');
+
+            string[] prefixes = new string[]
+            {
+                "Program Files (x86)\\\\Steam\\\\steamapps\\\\common\\\\",
+                "Program Files\\\\Steam\\\\steamapps\\\\common\\\\",
+                "Games\\\\SteamLibrary\\\\steamapps\\\\common\\\\",
+                "Games\\\\Steam\\\\steamapps\\\\common\\\\",
+                "SteamLibrary\\\\steamapps\\\\common\\\\",
+                "Steam\\\\steamapps\\\\common\\\\",
+                "steamapps\\\\common\\\\",
+                "Program Files (x86)\\\\Epic Games\\\\",
+                "Program Files\\\\Epic Games\\\\",
+                "Games\\\\Epic Games\\\\",
+                "Epic Games\\\\",
+                "Program Files (x86)\\\\GOG Galaxy\\\\Games\\\\",
+                "Program Files\\\\GOG Galaxy\\\\Games\\\\",
+                "Games\\\\GOG Games\\\\",
+                "GOG Galaxy\\\\Games\\\\",
+                "GOG Games\\\\",
+                "Program Files\\\\ModifiableWindowsApps\\\\",
+                "Games\\\\XboxGames\\\\",
+                "XboxGames\\\\",
+                "Program Files (x86)\\\\Ubisoft\\\\Ubisoft Game Launcher\\\\games\\\\",
+                "Program Files\\\\Ubisoft\\\\Ubisoft Game Launcher\\\\games\\\\",
+                "Ubisoft\\\\Ubisoft Game Launcher\\\\games\\\\",
+                "Ubisoft Game Launcher\\\\games\\\\",
+                "Program Files\\\\EA Games\\\\",
+                "Program Files (x86)\\\\EA Games\\\\",
+                "Program Files (x86)\\\\Origin Games\\\\",
+                "Program Files\\\\Origin Games\\\\",
+                "EA Games\\\\",
+                "Origin Games\\\\",
+                "Games\\\\",
+                "Hry\\\\",
+                "PCGames\\\\"
+            };
+
+            bool changed = true;
+            while (changed)
+            {
+                changed = false;
+                for (int i = 0; i < prefixes.Length; i++)
                 {
-                    if (!drives[d].IsReady) continue;
-                    string root = drives[d].RootDirectory.FullName;
-                    string direct = Path.Combine(root, subPath);
-                    if (Directory.Exists(direct)) return direct;
-                    for (int r = 0; r < roots.Length; r++)
+                    if (s.StartsWith(prefixes[i], StringComparison.OrdinalIgnoreCase) && s.Length > prefixes[i].Length)
                     {
-                        string cand = Path.Combine(Path.Combine(root, roots[r]), subPath);
-                        if (Directory.Exists(cand)) return cand;
+                        s = s.Substring(prefixes[i].Length).TrimStart('\\\\');
+                        changed = true;
+                        break;
                     }
                 }
-                catch { }
+            }
+            return s.TrimEnd('\\\\');
+        }
+
+        private static string GetRootGameFolderName(string bareTarget)
+        {
+            if (string.IsNullOrWhiteSpace(bareTarget)) return "";
+            int idx = bareTarget.IndexOf('\\\\');
+            return idx > 0 ? bareTarget.Substring(0, idx) : bareTarget;
+        }
+
+        private static string ResolveMatchingCandidatePath(string baseDir, string fullSubPath, string bareTarget)
+        {
+            string normBase = NormalizeDirPath(baseDir);
+            if (string.IsNullOrWhiteSpace(normBase) || !Directory.Exists(normBase)) return "";
+
+            if (!string.IsNullOrWhiteSpace(fullSubPath) &&
+                (normBase.EndsWith("\\\\" + fullSubPath, StringComparison.OrdinalIgnoreCase) ||
+                 string.Equals(normBase, fullSubPath, StringComparison.OrdinalIgnoreCase)))
+            {
+                return normBase;
+            }
+
+            if (!string.IsNullOrWhiteSpace(bareTarget))
+            {
+                if (normBase.EndsWith("\\\\" + bareTarget, StringComparison.OrdinalIgnoreCase) ||
+                    string.Equals(Path.GetFileName(normBase), bareTarget, StringComparison.OrdinalIgnoreCase))
+                {
+                    return normBase;
+                }
+
+                // Handle nested bare target like "The Riftbreaker\\Content" when manifest points to "...\\The Riftbreaker"
+                int slashIdx = bareTarget.IndexOf('\\\\');
+                if (slashIdx > 0)
+                {
+                    string rootFolder = bareTarget.Substring(0, slashIdx);
+                    string nestedRel = bareTarget.Substring(slashIdx + 1);
+                    if (string.Equals(Path.GetFileName(normBase), rootFolder, StringComparison.OrdinalIgnoreCase))
+                    {
+                        string deeper = Path.Combine(normBase, nestedRel);
+                        if (Directory.Exists(deeper)) return NormalizeDirPath(deeper);
+                        return normBase;
+                    }
+                }
             }
             return "";
         }
 
-        private static string TryFindSteamByAppId(string appId)
+        private static void AddDetectedInstall(List<DetectedInstallation> results, HashSet<string> seen, string platform, string path)
         {
-            if (string.IsNullOrWhiteSpace(appId)) return "";
-            string[] regPaths = new string[]
+            string norm = NormalizeDirPath(path);
+            if (string.IsNullOrWhiteSpace(norm)) return;
+            try
             {
-                "SOFTWARE\\\\Microsoft\\\\Windows\\\\CurrentVersion\\\\Uninstall\\\\Steam App " + appId,
-                "SOFTWARE\\\\WOW6432Node\\\\Microsoft\\\\Windows\\\\CurrentVersion\\\\Uninstall\\\\Steam App " + appId
-            };
-            RegistryKey[] hives = new RegistryKey[] { Registry.LocalMachine, Registry.CurrentUser };
+                if (!Directory.Exists(norm)) return;
+                if (seen.Add(norm))
+                {
+                    results.Add(new DetectedInstallation(platform, norm));
+                }
+            }
+            catch { }
+        }
 
-            for (int h = 0; h < hives.Length; h++)
+        private static bool IsSystemTopDir(string dirName)
+        {
+            if (string.IsNullOrWhiteSpace(dirName)) return true;
+            string n = dirName.Trim().ToLowerInvariant();
+            if (n.StartsWith("$") || n.StartsWith(".")) return true;
+            string[] skip = new string[]
             {
-                for (int r = 0; r < regPaths.Length; r++)
+                "windows", "system volume information", "perflogs", "recovery",
+                "msocache", "config.msi", "programdata", "users", "documents and settings",
+                "intel", "amd", "nvidia", "drivers", "boot", "efi", "onedrivetemp",
+                "program files", "program files (x86)", "found.000", "recycler"
+            };
+            for (int i = 0; i < skip.Length; i++)
+            {
+                if (n == skip[i]) return true;
+            }
+            return false;
+        }
+
+        private static List<string> CollectTopLevelScanDirs(List<string> driveRoots)
+        {
+            List<string> topDirs = new List<string>();
+            for (int d = 0; d < driveRoots.Count; d++)
+            {
+                try
+                {
+                    string[] subs = Directory.GetDirectories(driveRoots[d]);
+                    for (int s = 0; s < subs.Length; s++)
+                    {
+                        string name = Path.GetFileName(subs[s]);
+                        if (!IsSystemTopDir(name))
+                        {
+                            topDirs.Add(subs[s]);
+                        }
+                    }
+                }
+                catch { }
+            }
+            return topDirs;
+        }
+
+        private static void SearchDrivesAndFirstLevel(
+            List<DetectedInstallation> results,
+            HashSet<string> seen,
+            string platform,
+            List<string> driveRoots,
+            List<string> topLevelDirs,
+            string fullSubPath,
+            string bareTarget,
+            string[] libraryRoots)
+        {
+            // Layer 2 & 3: Standard platform libraries + direct drive root on EVERY ready drive
+            for (int d = 0; d < driveRoots.Count; d++)
+            {
+                string root = driveRoots[d];
+                if (!string.IsNullOrWhiteSpace(bareTarget))
+                {
+                    AddDetectedInstall(results, seen, platform, Path.Combine(root, bareTarget));
+                }
+                if (!string.IsNullOrWhiteSpace(fullSubPath) && !string.Equals(fullSubPath, bareTarget, StringComparison.OrdinalIgnoreCase))
+                {
+                    AddDetectedInstall(results, seen, platform, Path.Combine(root, fullSubPath));
+                }
+                for (int r = 0; r < libraryRoots.Length; r++)
+                {
+                    string libBase = Path.Combine(root, libraryRoots[r]);
+                    if (!string.IsNullOrWhiteSpace(bareTarget))
+                    {
+                        AddDetectedInstall(results, seen, platform, Path.Combine(libBase, bareTarget));
+                    }
+                    if (!string.IsNullOrWhiteSpace(fullSubPath) && !string.Equals(fullSubPath, bareTarget, StringComparison.OrdinalIgnoreCase))
+                    {
+                        AddDetectedInstall(results, seen, platform, Path.Combine(libBase, fullSubPath));
+                    }
+                }
+            }
+
+            // Layer 4: 1st-level subfolders on EVERY ready drive (e.g. G:\\Gamesky\\TheRiftbreaker, F:\\Hry\\TheRiftbreaker)
+            if (!string.IsNullOrWhiteSpace(bareTarget))
+            {
+                for (int t = 0; t < topLevelDirs.Count; t++)
                 {
                     try
                     {
-                        using (RegistryKey rk = hives[h].OpenSubKey(regPaths[r]))
-                        {
-                            if (rk != null)
-                            {
-                                object val = rk.GetValue("InstallLocation");
-                                if (val != null)
-                                {
-                                    string loc = val.ToString();
-                                    if (!string.IsNullOrWhiteSpace(loc) && Directory.Exists(loc))
-                                        return loc;
-                                }
-                            }
-                        }
+                        string cand = Path.Combine(topLevelDirs[t], bareTarget);
+                        AddDetectedInstall(results, seen, platform, cand);
                     }
                     catch { }
                 }
             }
+        }
 
+        private static List<string> GetSteamLibraryRoots()
+        {
             List<string> steamDirs = new List<string>();
+            HashSet<string> unique = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            Action<string> addSteamDir = delegate(string p)
+            {
+                string n = NormalizeDirPath(p);
+                if (!string.IsNullOrWhiteSpace(n) && Directory.Exists(n) && unique.Add(n))
+                    steamDirs.Add(n);
+            };
             try
             {
                 using (RegistryKey sk = Registry.CurrentUser.OpenSubKey("Software\\\\Valve\\\\Steam"))
                 {
                     if (sk != null && sk.GetValue("SteamPath") != null)
-                        steamDirs.Add(sk.GetValue("SteamPath").ToString().Replace('/', '\\\\'));
+                        addSteamDir(sk.GetValue("SteamPath").ToString());
                 }
             }
             catch { }
-            steamDirs.Add("C:\\\\Program Files (x86)\\\\Steam");
-            steamDirs.Add("C:\\\\Program Files\\\\Steam");
+            try
+            {
+                using (RegistryKey sk2 = Registry.LocalMachine.OpenSubKey("SOFTWARE\\\\WOW6432Node\\\\Valve\\\\Steam"))
+                {
+                    if (sk2 != null && sk2.GetValue("InstallPath") != null)
+                        addSteamDir(sk2.GetValue("InstallPath").ToString());
+                }
+            }
+            catch { }
+            addSteamDir("C:\\\\Program Files (x86)\\\\Steam");
+            addSteamDir("C:\\\\Program Files\\\\Steam");
 
+            List<string> libs = new List<string>();
+            HashSet<string> uniqueLibs = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
             for (int i = 0; i < steamDirs.Count; i++)
             {
+                if (uniqueLibs.Add(steamDirs[i])) libs.Add(steamDirs[i]);
                 try
                 {
                     string vdfPath = Path.Combine(steamDirs[i], "steamapps\\\\libraryfolders.vdf");
                     if (!File.Exists(vdfPath)) continue;
                     string content = File.ReadAllText(vdfPath);
                     MatchCollection matches = Regex.Matches(content, @"""path""\\s+""([^""]+)""");
-                    List<string> libs = new List<string>();
-                    libs.Add(steamDirs[i]);
                     foreach (Match m in matches)
                     {
-                        libs.Add(m.Groups[1].Value.Replace("\\\\\\\\", "\\\\"));
-                    }
-
-                    for (int l = 0; l < libs.Count; l++)
-                    {
-                        string acfPath = Path.Combine(libs[l], "steamapps\\\\appmanifest_" + appId + ".acf");
-                        if (!File.Exists(acfPath)) continue;
-                        string acf = File.ReadAllText(acfPath);
-                        Match dirMatch = Regex.Match(acf, @"""installdir""\\s+""([^""]+)""");
-                        if (dirMatch.Success)
-                        {
-                            string gameDir = Path.Combine(libs[l], "steamapps\\\\common\\\\" + dirMatch.Groups[1].Value);
-                            if (Directory.Exists(gameDir)) return gameDir;
-                        }
+                        string lib = NormalizeDirPath(m.Groups[1].Value.Replace("\\\\\\\\", "\\\\"));
+                        if (!string.IsNullOrWhiteSpace(lib) && Directory.Exists(lib) && uniqueLibs.Add(lib))
+                            libs.Add(lib);
                     }
                 }
                 catch { }
             }
-            return "";
+            return libs;
+        }
+
+        private static void FindSteamManifestInstalls(
+            List<DetectedInstallation> results,
+            HashSet<string> seen,
+            string appId,
+            string fullSubPath,
+            string bareTarget)
+        {
+            if (!string.IsNullOrWhiteSpace(appId))
+            {
+                string[] regPaths = new string[]
+                {
+                    "SOFTWARE\\\\Microsoft\\\\Windows\\\\CurrentVersion\\\\Uninstall\\\\Steam App " + appId,
+                    "SOFTWARE\\\\WOW6432Node\\\\Microsoft\\\\Windows\\\\CurrentVersion\\\\Uninstall\\\\Steam App " + appId
+                };
+                RegistryKey[] hives = new RegistryKey[] { Registry.LocalMachine, Registry.CurrentUser };
+                for (int h = 0; h < hives.Length; h++)
+                {
+                    for (int r = 0; r < regPaths.Length; r++)
+                    {
+                        try
+                        {
+                            using (RegistryKey rk = hives[h].OpenSubKey(regPaths[r]))
+                            {
+                                if (rk != null && rk.GetValue("InstallLocation") != null)
+                                {
+                                    string loc = NormalizeDirPath(rk.GetValue("InstallLocation").ToString());
+                                    if (!string.IsNullOrWhiteSpace(loc) && Directory.Exists(loc))
+                                    {
+                                        string resolved = ResolveMatchingCandidatePath(loc, fullSubPath, bareTarget);
+                                        AddDetectedInstall(results, seen, "steam", !string.IsNullOrWhiteSpace(resolved) ? resolved : loc);
+                                    }
+                                }
+                            }
+                        }
+                        catch { }
+                    }
+                }
+            }
+
+            List<string> libs = GetSteamLibraryRoots();
+            for (int l = 0; l < libs.Count; l++)
+            {
+                try
+                {
+                    if (!string.IsNullOrWhiteSpace(appId))
+                    {
+                        string acfPath = Path.Combine(libs[l], "steamapps\\\\appmanifest_" + appId + ".acf");
+                        if (File.Exists(acfPath))
+                        {
+                            string acf = File.ReadAllText(acfPath);
+                            Match dirMatch = Regex.Match(acf, @"""installdir""\\s+""([^""]+)""");
+                            if (dirMatch.Success)
+                            {
+                                string gameDir = Path.Combine(libs[l], "steamapps\\\\common\\\\" + dirMatch.Groups[1].Value);
+                                if (Directory.Exists(gameDir))
+                                {
+                                    string resolved = ResolveMatchingCandidatePath(gameDir, fullSubPath, bareTarget);
+                                    AddDetectedInstall(results, seen, "steam", !string.IsNullOrWhiteSpace(resolved) ? resolved : gameDir);
+                                }
+                            }
+                        }
+                    }
+
+                    if (!string.IsNullOrWhiteSpace(bareTarget))
+                    {
+                        AddDetectedInstall(results, seen, "steam", Path.Combine(libs[l], "steamapps\\\\common\\\\" + bareTarget));
+                    }
+                    if (!string.IsNullOrWhiteSpace(fullSubPath))
+                    {
+                        AddDetectedInstall(results, seen, "steam", Path.Combine(libs[l], fullSubPath));
+                    }
+                }
+                catch { }
+            }
+        }
+
+        private static void FindEpicManifestInstalls(
+            List<DetectedInstallation> results,
+            HashSet<string> seen,
+            string fullSubPath,
+            string bareTarget)
+        {
+            if (string.IsNullOrWhiteSpace(bareTarget) && string.IsNullOrWhiteSpace(fullSubPath)) return;
+            List<string> manifestDirs = new List<string>();
+            try
+            {
+                string progData = Environment.GetFolderPath(Environment.SpecialFolder.CommonApplicationData);
+                if (!string.IsNullOrWhiteSpace(progData))
+                    manifestDirs.Add(Path.Combine(progData, "Epic\\\\EpicGamesLauncher\\\\Data\\\\Manifests"));
+            }
+            catch { }
+            manifestDirs.Add("C:\\\\ProgramData\\\\Epic\\\\EpicGamesLauncher\\\\Data\\\\Manifests");
+
+            HashSet<string> visitedDirs = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            for (int m = 0; m < manifestDirs.Count; m++)
+            {
+                string mDir = manifestDirs[m];
+                if (!visitedDirs.Add(mDir) || !Directory.Exists(mDir)) continue;
+                try
+                {
+                    string[] files = Directory.GetFiles(mDir, "*.item");
+                    for (int f = 0; f < files.Length; f++)
+                    {
+                        try
+                        {
+                            string txt = File.ReadAllText(files[f]);
+                            Match match = Regex.Match(txt, @"""InstallLocation""\\s*:\\s*""([^""]+)""");
+                            if (!match.Success) continue;
+                            string loc = match.Groups[1].Value.Replace("\\\\\\\\", "\\\\").Replace("/", "\\\\");
+                            string resolved = ResolveMatchingCandidatePath(loc, fullSubPath, bareTarget);
+                            if (!string.IsNullOrWhiteSpace(resolved))
+                            {
+                                AddDetectedInstall(results, seen, "epic", resolved);
+                            }
+                        }
+                        catch { }
+                    }
+                }
+                catch { }
+            }
+        }
+
+        private static void FindRegistryLauncherInstalls(
+            List<DetectedInstallation> results,
+            HashSet<string> seen,
+            string platform,
+            string[] regRootPaths,
+            string[] valueNames,
+            string fullSubPath,
+            string bareTarget)
+        {
+            if (string.IsNullOrWhiteSpace(bareTarget) && string.IsNullOrWhiteSpace(fullSubPath)) return;
+            RegistryKey[] hives = new RegistryKey[] { Registry.LocalMachine, Registry.CurrentUser };
+            for (int h = 0; h < hives.Length; h++)
+            {
+                for (int r = 0; r < regRootPaths.Length; r++)
+                {
+                    try
+                    {
+                        using (RegistryKey rootKey = hives[h].OpenSubKey(regRootPaths[r]))
+                        {
+                            if (rootKey == null) continue;
+                            string[] subNames = rootKey.GetSubKeyNames();
+                            for (int s = 0; s < subNames.Length; s++)
+                            {
+                                try
+                                {
+                                    using (RegistryKey sub = rootKey.OpenSubKey(subNames[s]))
+                                    {
+                                        if (sub == null) continue;
+                                        for (int v = 0; v < valueNames.Length; v++)
+                                        {
+                                            object val = sub.GetValue(valueNames[v]);
+                                            if (val == null) continue;
+                                            string loc = val.ToString();
+                                            string resolved = ResolveMatchingCandidatePath(loc, fullSubPath, bareTarget);
+                                            if (!string.IsNullOrWhiteSpace(resolved))
+                                            {
+                                                AddDetectedInstall(results, seen, platform, resolved);
+                                            }
+                                        }
+                                    }
+                                }
+                                catch { }
+                            }
+                        }
+                    }
+                    catch { }
+                }
+            }
+        }
+
+        private static string GetPlatformLabel(string plat)
+        {
+            if (plat == "steam") return "STEAM";
+            if (plat == "xbox") return "XBOX";
+            if (plat == "ubisoft") return "UBISOFT";
+            if (plat == "epic") return "EPIC";
+            if (plat == "gog") return "GOG";
+            if (plat == "ea") return "EA";
+            return (plat ?? "").ToUpperInvariant();
+        }
+
+        private static string GetPlatformBadgeBg(string plat)
+        {
+            if (plat == "steam") return "#1A2B3C";
+            if (plat == "xbox") return "#107C10";
+            if (plat == "ubisoft") return "#0070FF";
+            if (plat == "epic") return "#2A2A2A";
+            if (plat == "gog") return "#5C2F82";
+            if (plat == "ea") return "#FF4747";
+            return "#333333";
+        }
+
+        private static string GetPlatformBadgeFg(string plat)
+        {
+            if (plat == "steam") return "#66C0F4";
+            return "#FFFFFF";
+        }
+
+        private static void SyncDetectedInstallSelection()
+        {
+            if (_detectedChipBorders.Count == 0 || _pathTextBox == null) return;
+            string current = NormalizeDirPath(_pathTextBox.Text);
+            Brush accentBrush = null;
+            Brush surfaceBrush = null;
+            try
+            {
+                accentBrush = new SolidColorBrush((Color)ColorConverter.ConvertFromString(AccentHex));
+                surfaceBrush = new SolidColorBrush((Color)ColorConverter.ConvertFromString(SurfaceHex));
+            }
+            catch { }
+
+            for (int i = 0; i < _detectedChipBorders.Count; i++)
+            {
+                Border chip = _detectedChipBorders[i];
+                string chipPath = chip.Tag as string;
+                bool active = !string.IsNullOrEmpty(chipPath) && string.Equals(chipPath, current, StringComparison.OrdinalIgnoreCase);
+                try
+                {
+                    if (active && accentBrush != null)
+                    {
+                        chip.BorderBrush = accentBrush;
+                        Color ac = (Color)ColorConverter.ConvertFromString(AccentHex);
+                        chip.Background = new SolidColorBrush(Color.FromArgb(46, ac.R, ac.G, ac.B));
+                        chip.Opacity = 1.0;
+                    }
+                    else
+                    {
+                        chip.BorderBrush = new SolidColorBrush(Color.FromArgb(64, 255, 255, 255));
+                        if (surfaceBrush != null) chip.Background = surfaceBrush;
+                        chip.Opacity = 0.84;
+                    }
+                }
+                catch { }
+            }
+        }
+
+        private static void RenderDetectedInstallations()
+        {
+            if (_detectedInstallsContainer == null || _detectedInstallsPanel == null) return;
+            _detectedInstallsPanel.Children.Clear();
+            _detectedChipBorders.Clear();
+
+            if (_detectedInstallations.Count < 2)
+            {
+                _detectedInstallsContainer.Visibility = Visibility.Collapsed;
+                return;
+            }
+
+            if (_detectedInstallsLabel != null)
+            {
+                _detectedInstallsLabel.Text = string.Format(MsgDetectedInstalls, _detectedInstallations.Count);
+            }
+
+            Brush mainTextBrush = Brushes.White;
+            try { mainTextBrush = new SolidColorBrush((Color)ColorConverter.ConvertFromString(MainTextHex)); } catch { }
+
+            for (int i = 0; i < _detectedInstallations.Count; i++)
+            {
+                DetectedInstallation item = _detectedInstallations[i];
+                Border chip = new Border();
+                chip.Tag = item.Path;
+                chip.CornerRadius = new CornerRadius(5);
+                chip.BorderThickness = new Thickness(1);
+                chip.Padding = new Thickness(5, 3, 7, 3);
+                chip.Margin = new Thickness(0, 0, 6, 0);
+                chip.Cursor = Cursors.Hand;
+                chip.SnapsToDevicePixels = true;
+                chip.ToolTip = GetPlatformLabel(item.Platform) + ": " + item.Path;
+
+                StackPanel sp = new StackPanel();
+                sp.Orientation = Orientation.Horizontal;
+                sp.VerticalAlignment = VerticalAlignment.Center;
+
+                Border platBadge = new Border();
+                platBadge.CornerRadius = new CornerRadius(3);
+                platBadge.Padding = new Thickness(4, 1, 4, 1);
+                platBadge.Margin = new Thickness(0, 0, 5, 0);
+                platBadge.VerticalAlignment = VerticalAlignment.Center;
+                try { platBadge.Background = new SolidColorBrush((Color)ColorConverter.ConvertFromString(GetPlatformBadgeBg(item.Platform))); } catch { }
+
+                TextBlock platTxt = new TextBlock();
+                platTxt.Text = GetPlatformLabel(item.Platform);
+                platTxt.FontSize = 8;
+                platTxt.FontWeight = FontWeights.Bold;
+                try { platTxt.Foreground = new SolidColorBrush((Color)ColorConverter.ConvertFromString(GetPlatformBadgeFg(item.Platform))); } catch { }
+                platBadge.Child = platTxt;
+
+                TextBlock pathTxt = new TextBlock();
+                pathTxt.Text = item.Path;
+                pathTxt.FontSize = 10;
+                pathTxt.Foreground = mainTextBrush;
+                pathTxt.MaxWidth = 175;
+                pathTxt.TextTrimming = TextTrimming.CharacterEllipsis;
+                pathTxt.VerticalAlignment = VerticalAlignment.Center;
+
+                sp.Children.Add(platBadge);
+                sp.Children.Add(pathTxt);
+                chip.Child = sp;
+
+                string targetPath = item.Path;
+                chip.MouseLeftButtonDown += delegate(object s, MouseButtonEventArgs e)
+                {
+                    e.Handled = true;
+                    if (_isBusy || _pathTextBox == null) return;
+                    _pathTextBox.Text = targetPath;
+                    CheckExistingInstallation();
+                    SyncDetectedInstallSelection();
+                };
+                chip.MouseEnter += delegate
+                {
+                    if (!_isBusy) chip.Opacity = 1.0;
+                };
+                chip.MouseLeave += delegate
+                {
+                    SyncDetectedInstallSelection();
+                };
+
+                _detectedChipBorders.Add(chip);
+                _detectedInstallsPanel.Children.Add(chip);
+            }
+
+            _detectedInstallsContainer.Visibility = Visibility.Visible;
+            SyncDetectedInstallSelection();
+        }
+
+        private static void AutoDetectGamePath()
+        {
+            if (PlatformSearchConfigs.Length == 0 && string.IsNullOrWhiteSpace(SteamAppId)) return;
+
+            _detectedInstallations.Clear();
+            HashSet<string> seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+
+            List<string> driveRoots = new List<string>();
+            try
+            {
+                DriveInfo[] drives = DriveInfo.GetDrives();
+                for (int d = 0; d < drives.Length; d++)
+                {
+                    try
+                    {
+                        if (!drives[d].IsReady) continue;
+                        if (drives[d].DriveType == DriveType.CDRom) continue;
+                        driveRoots.Add(drives[d].RootDirectory.FullName);
+                    }
+                    catch { }
+                }
+            }
+            catch { }
+
+            List<string> topLevelDirs = CollectTopLevelScanDirs(driveRoots);
+
+            for (int c = 0; c < PlatformSearchConfigs.Length; c++)
+            {
+                PlatformConfig cfg = PlatformSearchConfigs[c];
+                string plat = cfg.Platform;
+                string fullSubPath = (cfg.SubPath ?? "").Trim().Replace('/', '\\\\').Trim('\\\\');
+                string bareTarget = StripLauncherPrefix(fullSubPath);
+
+                if (plat == "steam")
+                {
+                    FindSteamManifestInstalls(_detectedInstallations, seen, SteamAppId, fullSubPath, bareTarget);
+                    SearchDrivesAndFirstLevel(
+                        _detectedInstallations, seen, "steam", driveRoots, topLevelDirs, fullSubPath, bareTarget,
+                        new string[]
+                        {
+                            "Program Files (x86)\\\\Steam\\\\steamapps\\\\common",
+                            "Program Files\\\\Steam\\\\steamapps\\\\common",
+                            "SteamLibrary\\\\steamapps\\\\common",
+                            "Steam\\\\steamapps\\\\common",
+                            "Games\\\\SteamLibrary\\\\steamapps\\\\common",
+                            "Games\\\\Steam\\\\steamapps\\\\common"
+                        }
+                    );
+                }
+                else if (plat == "epic")
+                {
+                    FindEpicManifestInstalls(_detectedInstallations, seen, fullSubPath, bareTarget);
+                    SearchDrivesAndFirstLevel(
+                        _detectedInstallations, seen, "epic", driveRoots, topLevelDirs, fullSubPath, bareTarget,
+                        new string[]
+                        {
+                            "Epic Games",
+                            "Program Files\\\\Epic Games",
+                            "Program Files (x86)\\\\Epic Games",
+                            "Games\\\\Epic Games"
+                        }
+                    );
+                }
+                else if (plat == "gog")
+                {
+                    FindRegistryLauncherInstalls(
+                        _detectedInstallations, seen, "gog",
+                        new string[] { "SOFTWARE\\\\WOW6432Node\\\\GOG.com\\\\Games", "SOFTWARE\\\\GOG.com\\\\Games" },
+                        new string[] { "path", "PATH", "workingDir" },
+                        fullSubPath, bareTarget
+                    );
+                    SearchDrivesAndFirstLevel(
+                        _detectedInstallations, seen, "gog", driveRoots, topLevelDirs, fullSubPath, bareTarget,
+                        new string[]
+                        {
+                            "GOG Games",
+                            "GOG Galaxy\\\\Games",
+                            "Program Files (x86)\\\\GOG Galaxy\\\\Games",
+                            "Program Files\\\\GOG Galaxy\\\\Games",
+                            "Games\\\\GOG Games",
+                            "Games"
+                        }
+                    );
+                }
+                else if (plat == "xbox")
+                {
+                    SearchDrivesAndFirstLevel(
+                        _detectedInstallations, seen, "xbox", driveRoots, topLevelDirs, fullSubPath, bareTarget,
+                        new string[]
+                        {
+                            "XboxGames",
+                            "Games\\\\XboxGames",
+                            "Program Files\\\\ModifiableWindowsApps",
+                            "PCGames",
+                            "Xgames"
+                        }
+                    );
+                }
+                else if (plat == "ubisoft")
+                {
+                    FindRegistryLauncherInstalls(
+                        _detectedInstallations, seen, "ubisoft",
+                        new string[] { "SOFTWARE\\\\WOW6432Node\\\\Ubisoft\\\\Launcher\\\\Installs", "SOFTWARE\\\\Ubisoft\\\\Launcher\\\\Installs" },
+                        new string[] { "InstallDir" },
+                        fullSubPath, bareTarget
+                    );
+                    SearchDrivesAndFirstLevel(
+                        _detectedInstallations, seen, "ubisoft", driveRoots, topLevelDirs, fullSubPath, bareTarget,
+                        new string[]
+                        {
+                            "Program Files (x86)\\\\Ubisoft\\\\Ubisoft Game Launcher\\\\games",
+                            "Program Files\\\\Ubisoft\\\\Ubisoft Game Launcher\\\\games",
+                            "Ubisoft\\\\Ubisoft Game Launcher\\\\games",
+                            "Ubisoft Game Launcher\\\\games"
+                        }
+                    );
+                }
+                else if (plat == "ea")
+                {
+                    FindRegistryLauncherInstalls(
+                        _detectedInstallations, seen, "ea",
+                        new string[]
+                        {
+                            "SOFTWARE\\\\WOW6432Node\\\\EA Games",
+                            "SOFTWARE\\\\EA Games",
+                            "SOFTWARE\\\\WOW6432Node\\\\Origin Games",
+                            "SOFTWARE\\\\Origin Games"
+                        },
+                        new string[] { "Install Dir", "InstallLocation" },
+                        fullSubPath, bareTarget
+                    );
+                    SearchDrivesAndFirstLevel(
+                        _detectedInstallations, seen, "ea", driveRoots, topLevelDirs, fullSubPath, bareTarget,
+                        new string[]
+                        {
+                            "EA Games",
+                            "Program Files\\\\EA Games",
+                            "Program Files (x86)\\\\Origin Games",
+                            "Origin Games"
+                        }
+                    );
+                }
+            }
+
+            if (PlatformSearchConfigs.Length == 0 && !string.IsNullOrWhiteSpace(SteamAppId))
+            {
+                FindSteamManifestInstalls(_detectedInstallations, seen, SteamAppId, "", "");
+            }
+
+            if (_detectedInstallations.Count > 0 && _pathTextBox != null)
+            {
+                _pathTextBox.Text = _detectedInstallations[0].Path;
+                CheckExistingInstallation();
+            }
+            RenderDetectedInstallations();
         }
 
         private static bool IsPathValidForGame(string selectedPath)
         {
             if (AllValidationPaths.Length == 0) return true;
-            string normSel = selectedPath.TrimEnd('\\\\', '/');
+            string normSel = NormalizeDirPath(selectedPath);
+            string selLeaf = Path.GetFileName(normSel);
             for (int i = 0; i < AllValidationPaths.Length; i++)
             {
                 string vp = AllValidationPaths[i];
                 if (string.IsNullOrWhiteSpace(vp)) continue;
-                if (normSel.EndsWith(vp, StringComparison.OrdinalIgnoreCase)) return true;
-                if (Directory.Exists(Path.Combine(normSel, vp)) || File.Exists(Path.Combine(normSel, vp))) return true;
+                string normVp = vp.Trim().Replace('/', '\\\\').Trim('\\\\');
+                string bareVp = StripLauncherPrefix(normVp);
+                string vpLeaf = Path.GetFileName(bareVp);
+
+                if (normSel.EndsWith("\\\\" + normVp, StringComparison.OrdinalIgnoreCase) ||
+                    string.Equals(normSel, normVp, StringComparison.OrdinalIgnoreCase))
+                    return true;
+                if (!string.IsNullOrWhiteSpace(bareVp) &&
+                    (normSel.EndsWith("\\\\" + bareVp, StringComparison.OrdinalIgnoreCase) ||
+                     string.Equals(selLeaf, bareVp, StringComparison.OrdinalIgnoreCase)))
+                    return true;
+                if (!string.IsNullOrWhiteSpace(vpLeaf) && string.Equals(selLeaf, vpLeaf, StringComparison.OrdinalIgnoreCase))
+                    return true;
+                if (Directory.Exists(Path.Combine(normSel, normVp)) || File.Exists(Path.Combine(normSel, normVp)))
+                    return true;
+                if (!string.IsNullOrWhiteSpace(bareVp) &&
+                    (Directory.Exists(Path.Combine(normSel, bareVp)) || File.Exists(Path.Combine(normSel, bareVp))))
+                    return true;
+
+                // Handle nested Xbox-style path (e.g. "Game\\Content" when user selected "Game")
+                string bareRoot = GetRootGameFolderName(bareVp);
+                if (!string.IsNullOrWhiteSpace(bareRoot) && !string.Equals(bareRoot, bareVp, StringComparison.OrdinalIgnoreCase))
+                {
+                    if (string.Equals(selLeaf, bareRoot, StringComparison.OrdinalIgnoreCase))
+                    {
+                        string nestedRel = bareVp.Substring(bareRoot.Length).TrimStart('\\\\');
+                        string nestedCand = Path.Combine(normSel, nestedRel);
+                        if (Directory.Exists(nestedCand))
+                        {
+                            if (_pathTextBox != null) _pathTextBox.Text = nestedCand;
+                            return true;
+                        }
+                    }
+                }
             }
             return false;
         }
@@ -2673,6 +3487,11 @@ ${csPlatformEntries}
             if (_browseButton != null)
             {
                 _browseButton.Visibility = busy ? Visibility.Collapsed : Visibility.Visible;
+            }
+            if (_detectedInstallsContainer != null)
+            {
+                _detectedInstallsContainer.IsEnabled = !busy;
+                _detectedInstallsContainer.Opacity = busy ? 0.5 : 1.0;
             }
         }
 
